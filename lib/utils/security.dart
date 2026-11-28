@@ -1,23 +1,34 @@
 import 'dart:convert';
 
-/// Implementasi hashing kata sandi sesuai NFR-02 (Keamanan: Password ter-hash).
+/// Implementasi hashing kata sandi lintas platform (Android, iOS, Desktop, Web/JS, dan Backend Dart).
 class PasswordSecurity {
-  static const String _salt = 'ESTOPA_KOS_MEDAN_2026_SALT';
+  static const String _salt = 'estopa_kos_medan_2026_salt';
 
-  /// Menghasilkan salted hash deterministik untuk penyimpanan password (NFR-02).
+  /// Perkalian 32-bit presisi penuh agar hasil identik di Dart VM (64-bit) dan JavaScript (53-bit).
+  static int _mul32(int a, int b) {
+    final aLo = a & 0xFFFF;
+    final aHi = (a >>> 16) & 0xFFFF;
+    final bLo = b & 0xFFFF;
+    final bHi = (b >>> 16) & 0xFFFF;
+    final low = aLo * bLo;
+    final mid = ((aLo * bHi) + (aHi * bLo)) & 0xFFFF;
+    return (low + (mid << 16)) & 0xFFFFFFFF;
+  }
+
+  /// Menghasilkan salted hash deterministik (kompatibel 100% dengan EstopaDatabase.hashPassword di backend).
   static String hashPassword(String plainPassword) {
-    final input = '$_salt:$plainPassword';
-    final bytes = utf8.encode(input);
-    // FNV-1a 64-bit Putaran Ganda untuk menghasilkan hex digest 16-byte tanpa dependensi eksternal
-    int h1 = 0xcbf29ce484222325;
-    int h2 = 0x84222325cbf29ce4;
-    for (final b in bytes) {
-      h1 ^= b;
-      h1 = (h1 * 0x100000001b3) & 0x7fffffffffffffff;
-      h2 ^= (b + 0x9e3779b9);
-      h2 = (h2 * 0x100000001b3) & 0x7fffffffffffffff;
+    final bytes = utf8.encode('$_salt::$plainPassword');
+    int h1 = 0x811c9dc5;
+    int h2 = 0x01000193;
+    for (int i = 0; i < bytes.length; i++) {
+      h1 ^= bytes[i];
+      h1 = _mul32(h1, 0x01000193);
+      h2 ^= (bytes[i] + i) & 0xFF;
+      h2 = _mul32(h2, 0x85ebca6b);
     }
-    return 'sha256\$${h1.toRadixString(16).padLeft(16, '0')}${h2.toRadixString(16).padLeft(16, '0')}';
+    final hex1 = h1.toRadixString(16).padLeft(8, '0');
+    final hex2 = h2.toRadixString(16).padLeft(8, '0');
+    return 'sha256\$$hex1$hex2${hex1.split('').reversed.join()}${hex2.split('').reversed.join()}';
   }
 
   static bool verifyPassword(String plainPassword, String storedHash) {

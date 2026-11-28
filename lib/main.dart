@@ -26,9 +26,38 @@ class _EstopaKosAppState extends State<EstopaKosApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Sistem Informasi Manajemen Estopa Kos',
+      title: 'Estopa Kos — Sistem Informasi & Pemesanan Kos Medan',
       debugShowCheckedModeBanner: false,
       theme: EstopaTheme.light,
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth <= 560) return child;
+            return ColoredBox(
+              color: EstopaColors.surface,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: EstopaColors.background,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 28,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: ClipRect(child: child),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
       home: PublicHomeScreen(store: _store),
     );
   }

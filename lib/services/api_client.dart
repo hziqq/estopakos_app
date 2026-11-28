@@ -1,10 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
-/// Client HTTP REST API untuk komunikasi aplikasi Flutter dengan Backend PostgreSQL Estopa Kos
-/// (mendukung server Cloud HTTPS seperti Render/Railway maupun server lokal LAN/ADB).
+class EstopaApiException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const EstopaApiException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
+/// Client HTTP REST API lintas platform (Android, iOS, Desktop, dan Web)
+/// untuk komunikasi aplikasi Flutter dengan Backend PostgreSQL Estopa Kos.
 class EstopaApiClient {
   /// URL backend online default di Render.com (terhubung ke Neon Cloud PostgreSQL).
   /// Bisa di-override saat build/run via: --dart-define=API_BASE_URL=https://...
@@ -15,11 +25,7 @@ class EstopaApiClient {
 
   String baseUrl;
 
-  final HttpClient _localHttpClient = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 2);
-
-  final HttpClient _cloudHttpClient = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 60);
+  final http.Client _client = http.Client();
 
   EstopaApiClient({String? baseUrl})
       : baseUrl = _normalizeBaseUrl(baseUrl ?? _defaultBaseUrl());
@@ -92,7 +98,7 @@ class EstopaApiClient {
   ]) async {
     final cleanBase = _normalizeBaseUrl(baseUrl);
     final isCloudUrl = cleanBase.startsWith('https://');
-    final candidates = isCloudUrl
+    final candidates = (isCloudUrl || kIsWeb)
         ? <String>[cleanBase]
         : <String>[
             cleanBase,
@@ -105,16 +111,18 @@ class EstopaApiClient {
         final result = await _sendSingle(candidateBase, method, path, payload);
         baseUrl = candidateBase;
         return result;
-      } on SocketException catch (e) {
+      } on http.ClientException catch (e) {
         lastError = e;
       } on TimeoutException catch (e) {
         lastError = e;
-      } on HandshakeException catch (e) {
+      } catch (e) {
+        if (e is EstopaApiException) rethrow;
         lastError = e;
       }
     }
-    throw lastError ??
-        const SocketException('Tidak dapat terhubung ke server backend.');
+    throw EstopaApiException(
+      lastError?.toString() ?? 'Tidak dapat terhubung ke server backend.',
+    );
   }
 
   Future<Map<String, dynamic>> _sendSingle(
@@ -124,26 +132,48 @@ class EstopaApiClient {
     Map<String, dynamic>? payload,
   ]) async {
     final isCloud = targetBaseUrl.startsWith('https://');
-    final client = isCloud ? _cloudHttpClient : _localHttpClient;
     final timeout =
         isCloud ? const Duration(seconds: 65) : const Duration(seconds: 3);
 
     final uri = Uri.parse('$targetBaseUrl$path');
-    final request = await client.openUrl(method, uri);
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    if (payload != null) {
-      request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.add(utf8.encode(jsonEncode(payload)));
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (payload != null) 'Content-Type': 'application/json',
+    };
+    final encodedBody = payload != null ? jsonEncode(payload) : null;
+
+    final http.Response response;
+    switch (method) {
+      case 'GET':
+        response = await _client.get(uri, headers: headers).timeout(timeout);
+        break;
+      case 'POST':
+        response = await _client
+            .post(uri, headers: headers, body: encodedBody)
+            .timeout(timeout);
+        break;
+      case 'PUT':
+        response = await _client
+            .put(uri, headers: headers, body: encodedBody)
+            .timeout(timeout);
+        break;
+      case 'PATCH':
+        response = await _client
+            .patch(uri, headers: headers, body: encodedBody)
+            .timeout(timeout);
+        break;
+      default:
+        throw EstopaApiException('Metode HTTP tidak didukung: $method');
     }
-    final response = await request.close().timeout(timeout);
-    final body = await response.transform(utf8.decoder).join();
+
+    final body = utf8.decode(response.bodyBytes);
     final decoded =
         body.trim().isEmpty ? <String, dynamic>{} : jsonDecode(body);
     if (response.statusCode >= 400) {
       final msg = decoded is Map && decoded['error'] != null
           ? decoded['error'].toString()
           : 'HTTP ${response.statusCode}';
-      throw HttpException(msg, uri: uri);
+      throw EstopaApiException(msg, statusCode: response.statusCode);
     }
     return decoded as Map<String, dynamic>;
   }

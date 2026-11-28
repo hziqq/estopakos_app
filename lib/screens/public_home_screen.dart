@@ -356,27 +356,31 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
                             children: [
                               Row(
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.2,
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
                                       ),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      '$availableCount dari ${allRooms.length} Kamar Kosong',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 11.5,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.2,
+                                        ),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        '$availableCount dari ${allRooms.length} Kamar Kosong',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 11.5,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   const Text(
                                     'Pesan Tanpa Login',
                                     style: TextStyle(
@@ -463,18 +467,22 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
                         if (!_isFloorMapMode) ...[
                           const SizedBox(height: 16),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                _onlyAvailable
-                                    ? 'Kamar Tersedia (${filteredRooms.length})'
-                                    : 'Semua Kamar (${filteredRooms.length})',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: EstopaColors.textPrimary,
+                              Expanded(
+                                child: Text(
+                                  _onlyAvailable
+                                      ? 'Kamar Tersedia (${filteredRooms.length})'
+                                      : 'Semua Kamar (${filteredRooms.length})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: EstopaColors.textPrimary,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Text(
                                 'Urut: ${_sortCheapestFirst ? "Termurah" : "Tertinggi"}',
                                 style: const TextStyle(
