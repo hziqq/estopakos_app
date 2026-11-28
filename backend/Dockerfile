@@ -7,7 +7,7 @@ COPY pubspec.yaml pubspec.lock ./
 RUN dart pub get
 
 COPY *.dart ./
-RUN dart compile exe server.dart -o /app/bin/server
+RUN mkdir -p /app/bin && dart compile exe server.dart -o /app/bin/server
 
 # Runtime stage: image minimal dengan ca-certificates untuk TLS (Neon/Supabase/Duitku/Gmail SMTP)
 FROM debian:bookworm-slim
