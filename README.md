@@ -1,4 +1,4 @@
-# Sistem Informasi Manajemen Estopa Kos (Aplikasi Flutter)
+# Sistem Informasi Manajemen Estopa Kos (Aplikasi Flutter) 
 
 Proyek Mata Kuliah **Rekayasa Perangkat Lunak**, Program Studi **D-4 Teknologi Rekayasa Perangkat Lunak (TRPL)**, **Politeknik Negeri Medan**.
 - **Dosen Pengampu**: Cut Try Utari, S.T., M.Kom.
