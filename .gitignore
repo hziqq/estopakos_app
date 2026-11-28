@@ -54,3 +54,6 @@ app.*.map.json
 backend/.env
 backend/sent_emails/
 **/.dart_tool/
+.neon
+.env.local
+node_modules/

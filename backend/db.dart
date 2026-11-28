@@ -97,7 +97,7 @@ class EstopaDbConfig {
 /// Kelas Database PostgreSQL untuk Sistem Informasi Manajemen Estopa Kos
 /// (Skema UUID 100% Bahasa Indonesia dengan RBAC akun & peran_akun, tanpa pengeluaran).
 class EstopaDatabase {
-  final Connection conn;
+  final Pool<void> conn;
   final EstopaDbConfig config;
 
   EstopaDatabase._(this.conn, this.config);
@@ -203,15 +203,22 @@ class EstopaDatabase {
       useSsl: config.useSsl,
     );
 
-    final conn = await Connection.open(
-      Endpoint(
-        host: resolvedConfig.host,
-        port: resolvedConfig.port,
-        database: resolvedConfig.database,
-        username: resolvedConfig.username,
-        password: resolvedConfig.password,
+    final conn = Pool<void>.withEndpoints(
+      [
+        Endpoint(
+          host: resolvedConfig.host,
+          port: resolvedConfig.port,
+          database: resolvedConfig.database,
+          username: resolvedConfig.username,
+          password: resolvedConfig.password,
+        ),
+      ],
+      settings: PoolSettings(
+        maxConnectionCount: 4,
+        sslMode: sslMode,
+        connectTimeout: const Duration(seconds: 20),
+        queryTimeout: const Duration(seconds: 30),
       ),
-      settings: ConnectionSettings(sslMode: sslMode),
     );
 
     final db = EstopaDatabase._(conn, resolvedConfig);
@@ -609,7 +616,9 @@ class EstopaDatabase {
   }
 
   Future<void> _seedIfEmpty() async {
-    final res = await conn.execute('SELECT COUNT(*) FROM kamar');
+    final res = await conn.execute(
+      "SELECT COUNT(*) FROM kamar WHERE nomor_kamar <> 'UJI-1'",
+    );
     final roomCount = (res.first.first as int?) ?? 0;
     if (roomCount > 0) return;
 

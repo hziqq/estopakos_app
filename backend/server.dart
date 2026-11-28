@@ -46,19 +46,21 @@ void main() async {
   );
   stdout.writeln('===========================================================');
 
-  // Cron Scheduler (setiap 30 detik membersihkan pemesanan > 20 menit FR-15)
-  Timer.periodic(const Duration(seconds: 30), (_) async {
-    try {
-      final cleaned = await db.cleanupExpiredBookingHolds();
-      if (cleaned > 0) {
-        stdout.writeln(
-          '[CRON ${DateTime.now().toIso8601String()}] Membersihkan $cleaned pemesanan kedaluwarsa (>20m) & mengembalikan kamar.',
-        );
+  // Cron Scheduler lokal (pada Cloud/Neon SSL, pembersihan dijalankan on-demand di endpoint agar compute bisa scale-to-zero hemat kuota)
+  if (!dbConfig.useSsl) {
+    Timer.periodic(const Duration(seconds: 30), (_) async {
+      try {
+        final cleaned = await db.cleanupExpiredBookingHolds();
+        if (cleaned > 0) {
+          stdout.writeln(
+            '[CRON ${DateTime.now().toIso8601String()}] Membersihkan $cleaned pemesanan kedaluwarsa (>20m) & mengembalikan kamar.',
+          );
+        }
+      } catch (e) {
+        stderr.writeln('[CRON ERROR] $e');
       }
-    } catch (e) {
-      stderr.writeln('[CRON ERROR] $e');
-    }
-  });
+    });
+  }
 
   await for (final HttpRequest req in server) {
     req.response.headers.contentType = ContentType.json;
@@ -106,6 +108,7 @@ void main() async {
         final data = await _loadBootstrap(db.conn);
         req.response.write(jsonEncode(data));
       } else if (method == 'POST' && path == '/api/bookings') {
+        await db.cleanupExpiredBookingHolds();
         final body = await _readJson(req);
         final hold = await _createBookingHold(db.conn, body);
         req.response.write(jsonEncode(hold));
@@ -341,7 +344,7 @@ List<String> _decodeStringList(Object? raw) {
   return [];
 }
 
-Future<Map<String, dynamic>> _loadBootstrap(Connection conn) async {
+Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
   final roomsRes = await conn.execute('''
     SELECT k.*, pg.id AS active_penghuni_id
     FROM kamar k
@@ -605,7 +608,7 @@ Future<Map<String, dynamic>> _loadBootstrap(Connection conn) async {
 }
 
 Future<Map<String, dynamic>> _createBookingHold(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   return conn.runTx((s) async {
@@ -796,7 +799,7 @@ Future<Map<String, dynamic>> _createBookingHold(
   });
 }
 
-Future<void> _expireBookingHold(Connection conn, String rawHoldId) async {
+Future<void> _expireBookingHold(Pool<void> conn, String rawHoldId) async {
   await conn.runTx((s) async {
     final holdUuid = EstopaDatabase.ensureUuid(rawHoldId);
     final res = await s.execute(
@@ -835,7 +838,7 @@ Future<void> _expireBookingHold(Connection conn, String rawHoldId) async {
 }
 
 Future<Map<String, dynamic>> _completeBookingPayment(
-  Connection conn,
+  Pool<void> conn,
   EstopaEmailService emailService,
   String rawHoldId, {
   String? plainPassword,
@@ -1068,7 +1071,7 @@ Future<Map<String, dynamic>?> _findOpenInvoiceForAction(
 }
 
 Future<void> _updateInvoiceMonths(
-  Connection conn,
+  Pool<void> conn,
   String rawInvoiceId,
   int months, {
   String? roomNumber,
@@ -1113,7 +1116,7 @@ Future<void> _updateInvoiceMonths(
 }
 
 Future<void> _generateInvoiceQr(
-  Connection conn, {
+  Pool<void> conn, {
   required String invoiceId,
   required String qrCode,
   required DateTime expiresAt,
@@ -1171,7 +1174,7 @@ Future<void> _generateInvoiceQr(
 }
 
 Future<void> _simulateLateDay(
-  Connection conn,
+  Pool<void> conn,
   String rawInvoiceId, {
   String? roomNumber,
 }) async {
@@ -1239,7 +1242,7 @@ Future<void> _simulateLateDay(
 }
 
 Future<void> _payInvoice(
-  Connection conn,
+  Pool<void> conn,
   String rawInvoiceId, {
   String? roomNumber,
 }) async {
@@ -1357,7 +1360,7 @@ Future<void> _payInvoice(
   });
 }
 
-Future<int> _triggerReminders(Connection conn) async {
+Future<int> _triggerReminders(Pool<void> conn) async {
   int sent = 0;
   final res = await conn.execute('''
     SELECT t.*, pg.akun_id
@@ -1403,7 +1406,7 @@ Future<int> _triggerReminders(Connection conn) async {
   return sent;
 }
 
-Future<void> _vacateRoom(Connection conn, String rawRoomId) async {
+Future<void> _vacateRoom(Pool<void> conn, String rawRoomId) async {
   final roomUuid = EstopaDatabase.ensureUuid(rawRoomId);
   await conn.runTx((s) async {
     final res = await s.execute(
@@ -1462,7 +1465,7 @@ Future<void> _vacateRoom(Connection conn, String rawRoomId) async {
 }
 
 Future<void> _addTenantByAdmin(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   await conn.runTx((s) async {
@@ -1575,7 +1578,7 @@ Future<void> _addTenantByAdmin(
 }
 
 Future<void> _updateTenantByAdmin(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   final penghuniUuid = EstopaDatabase.ensureUuid(body['id'] as String);
@@ -1621,7 +1624,7 @@ Future<void> _updateTenantByAdmin(
 }
 
 Future<void> _resetTenantPassword(
-  Connection conn, {
+  Pool<void> conn, {
   required String tenantId,
   required String passwordHash,
 }) async {
@@ -1680,7 +1683,7 @@ Future<void> _resetTenantPassword(
 }
 
 Future<void> _createComplaint(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   final penghuniUuid = EstopaDatabase.ensureUuid(body['tenantId'] as String);
@@ -1729,7 +1732,7 @@ Future<void> _createComplaint(
 }
 
 Future<void> _updateComplaintStatus(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   final cmpUuid = EstopaDatabase.ensureUuid(body['complaintId'] as String);
@@ -1782,7 +1785,7 @@ Future<void> _updateComplaintStatus(
 }
 
 Future<void> _createAnnouncement(
-  Connection conn,
+  Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
   final createdAt = DateTime.parse(body['createdAt'] as String).toUtc();
@@ -1839,7 +1842,7 @@ Future<Map<String, dynamic>> _readFormOrJson(HttpRequest req) async {
 }
 
 Future<Map<String, dynamic>> _createDuitkuInquiry(
-  Connection conn,
+  Pool<void> conn,
   DuitkuService duitku,
   Map<String, dynamic> body,
 ) async {
@@ -1954,7 +1957,7 @@ Future<Map<String, dynamic>> _createDuitkuInquiry(
 }
 
 Future<Map<String, dynamic>> _checkAndSettleDuitkuStatus(
-  Connection conn,
+  Pool<void> conn,
   DuitkuService duitku,
   EstopaEmailService emailService,
   Map<String, dynamic> body,
@@ -2010,7 +2013,7 @@ Future<Map<String, dynamic>> _checkAndSettleDuitkuStatus(
 }
 
 Future<bool> _settleByGatewayOrderId(
-  Connection conn,
+  Pool<void> conn,
   EstopaEmailService emailService,
   String merchantOrderId, {
   String? plainPassword,
@@ -2047,7 +2050,7 @@ Future<bool> _settleByGatewayOrderId(
 }
 
 Future<Map<String, dynamic>> _handleDuitkuCallback(
-  Connection conn,
+  Pool<void> conn,
   DuitkuService duitku,
   EstopaEmailService emailService,
   Map<String, dynamic> body,
