@@ -18,7 +18,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _idCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
   bool _obscurePassword = true;
-  bool _showDemoAccounts = false;
   String? _errorMessage;
 
   @override
@@ -55,13 +54,16 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _attemptLogin([String? quickId, String? quickPwd]) {
-    if (quickId != null && quickPwd != null) {
-      _idCtrl.text = quickId;
-      _pwdCtrl.text = quickPwd;
+  void _attemptLogin() {
+    setState(() => _errorMessage = null);
+    if (_idCtrl.text.trim().isEmpty || _pwdCtrl.text.isEmpty) {
+      setState(
+        () => _errorMessage =
+            'Harap masukkan username/email/No. HP beserta kata sandi Anda.',
+      );
+      return;
     }
 
-    setState(() => _errorMessage = null);
     final res = widget.store.login(_idCtrl.text, _pwdCtrl.text);
     if (!res.success) {
       setState(() => _errorMessage = res.message);
@@ -96,9 +98,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   icon: const Icon(Icons.chevron_left_rounded, size: 24),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 22),
 
-              // Ikon logo & judul terpusat sesuai Mockup 3 Cream Mocha
+              // Ikon logo & judul terpusat Cream Mocha
               Center(
                 child: Container(
                   width: 74,
@@ -127,7 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Masuk untuk mengelola kos dan tagihanmu',
+                'Masuk menggunakan akun Penghuni atau Admin',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,
@@ -166,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
 
               const Text(
-                'Email atau Nomor HP',
+                'Username, Email, atau Nomor HP',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -177,8 +179,8 @@ class _LoginScreenState extends State<LoginScreen> {
               TextField(
                 controller: _idCtrl,
                 decoration: const InputDecoration(
-                  hintText: 'nama@email.com',
-                  prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+                  hintText: 'admin atau nama@email.com',
+                  prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
                 ),
               ),
               const SizedBox(height: 16),
@@ -196,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 controller: _pwdCtrl,
                 obscureText: _obscurePassword,
                 decoration: InputDecoration(
-                  hintText: '••••••••',
+                  hintText: 'Masukkan kata sandi',
                   prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
                   suffixIcon: IconButton(
                     onPressed: () =>
@@ -212,7 +214,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 onSubmitted: (_) => _attemptLogin(),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
 
               SizedBox(
                 height: 52,
@@ -223,14 +225,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: () => _attemptLogin(),
+                  onPressed: _attemptLogin,
                   child: const Text(
                     'Masuk',
                     style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
 
               const Text(
                 'Belum punya akun? Pesan kamar dulu',
@@ -257,177 +259,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
-
-              // Pintasan cepat Admin & Akun Uji (dibuat rapi dan bisa dibuka/tutup)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  TextButton(
-                    onPressed: () => _attemptLogin(
-                      EstopaStore.adminEmail,
-                      EstopaStore.adminPassword,
-                    ),
-                    child: const Text(
-                      'Masuk Admin',
-                      style: TextStyle(fontSize: 12.5),
-                    ),
-                  ),
-                  const Text('•', style: TextStyle(color: EstopaColors.muted)),
-                  TextButton(
-                    onPressed: () => setState(
-                      () => _showDemoAccounts = !_showDemoAccounts,
-                    ),
-                    child: Text(
-                      _showDemoAccounts
-                          ? 'Sembunyikan Akun Demo'
-                          : 'Pintasan Akun Demo',
-                      style: const TextStyle(fontSize: 12.5),
-                    ),
-                  ),
-                ],
-              ),
-
-              if (_showDemoAccounts) ...[
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: EstopaColors.card,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: EstopaColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Pintasan Akun Penghuni (Demo Uji)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: EstopaColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      _QuickLoginTile(
-                        roomNumber: '2',
-                        title: 'Nadia Salsabila (Putri)',
-                        subtitle: 'nadia@gmail.com • Belum Bayar',
-                        badge: EstopaStatusBadge.warning('Belum Bayar'),
-                        onTap: () => _attemptLogin(
-                          'nadia@gmail.com',
-                          'password123',
-                        ),
-                      ),
-                      _QuickLoginTile(
-                        roomNumber: '23',
-                        title: 'Rizky Pratama (Putra)',
-                        subtitle: 'rizky@gmail.com • Terlambat 3 Hari',
-                        badge: EstopaStatusBadge.danger('Terlambat'),
-                        onTap: () => _attemptLogin(
-                          'rizky@gmail.com',
-                          'password123',
-                        ),
-                      ),
-                      _QuickLoginTile(
-                        roomNumber: '24',
-                        title: 'Kevin Immanuel (Putra)',
-                        subtitle: 'kevin@gmail.com • Sudah Lunas',
-                        badge: EstopaStatusBadge.success('Lunas'),
-                        onTap: () => _attemptLogin(
-                          'kevin@gmail.com',
-                          'password123',
-                        ),
-                      ),
-                      _QuickLoginTile(
-                        roomNumber: '12',
-                        title: 'Dinda Maharani (Keluar)',
-                        subtitle: 'dinda@gmail.com • Nonaktif',
-                        badge: EstopaStatusBadge.neutral('Nonaktif'),
-                        onTap: () => _attemptLogin(
-                          'dinda@gmail.com',
-                          'password123',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickLoginTile extends StatelessWidget {
-  final String roomNumber;
-  final String title;
-  final String subtitle;
-  final Widget badge;
-  final VoidCallback onTap;
-
-  const _QuickLoginTile({
-    required this.roomNumber,
-    required this.title,
-    required this.subtitle,
-    required this.badge,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: EstopaColors.surface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                roomNumber,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: EstopaColors.accent,
-                  fontSize: 13.5,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: EstopaColors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: EstopaColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            badge,
-          ],
         ),
       ),
     );

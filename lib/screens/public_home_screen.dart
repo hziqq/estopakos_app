@@ -55,7 +55,7 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Online (Render/Cloud): https://<nama-app>.onrender.com/api\nLokal ADB: http://127.0.0.1:8080/api\nHP Fisik (Wi-Fi): http://192.168.1.8:8080/api',
+              'Online (Render/Cloud): https://<nama-app>.onrender.com/api\nLokal ADB: http://127.0.0.1:8080/api\nHP Fisik (Wi-Fi): http://192.168.1.60:8080/api',
               style: TextStyle(fontSize: 11, color: EstopaColors.muted),
             ),
           ],

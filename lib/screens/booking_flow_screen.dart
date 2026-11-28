@@ -57,44 +57,6 @@ class _RoomDetailAndBookingScreenState
     super.dispose();
   }
 
-  void _fillSampleApplicant() {
-    var suffix = 0;
-    bool isUsed(String email, String phone) {
-      final lowerEmail = email.toLowerCase();
-      return widget.store.tenants.any(
-            (t) => t.email.toLowerCase() == lowerEmail || t.phone == phone,
-          ) ||
-          widget.store.bookingHolds.any(
-            (b) => b.email.toLowerCase() == lowerEmail || b.phone == phone,
-          );
-    }
-
-    var sampleEmail = 'putri.ayu@gmail.com';
-    var samplePhone = '081277889900';
-    while (isUsed(sampleEmail, samplePhone)) {
-      suffix = suffix == 0 ? 2 : suffix + 1;
-      sampleEmail = 'putri.ayu$suffix@gmail.com';
-      final tail = (suffix % 90 + 10).toString().padLeft(2, '0');
-      samplePhone = '0812778899$tail';
-    }
-
-    setState(() {
-      _nameCtrl.text = suffix == 0
-          ? 'Putri Ayu Lestari'
-          : 'Putri Ayu Lestari $suffix';
-      _phoneCtrl.text = samplePhone;
-      _emailCtrl.text = sampleEmail;
-      _addressCtrl.text = 'Jl. Merdeka No. 10, Tebing Tinggi';
-      _parentNameCtrl.text = 'Bapak Hendra Wijaya';
-      _parentPhoneCtrl.text = '081377889911';
-      _passwordCtrl.text = 'rahasia123';
-      _ktpNumberCtrl.text = '1276014506050002';
-      _uploadedKtpFileName = 'ktp_putri_ayu_lestari.jpg';
-      _uploadedKtpBytes = null;
-      _ktpConsent = true;
-    });
-  }
-
   Future<void> _pickKtpImage(ImageSource source) async {
     try {
       final picked = await _imagePicker.pickImage(
@@ -167,7 +129,7 @@ class _RoomDetailAndBookingScreenState
     if (_uploadedKtpFileName == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Harap unggah foto KTP terlebih dahulu (FR-13).'),
+          content: Text('Harap unggah foto KTP terlebih dahulu.'),
         ),
       );
       return;
@@ -176,7 +138,7 @@ class _RoomDetailAndBookingScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Harap centang persetujuan penyimpanan data KTP (NFR-04).',
+            'Harap centang persetujuan penyimpanan data KTP.',
           ),
         ),
       );
@@ -441,7 +403,7 @@ class _RoomDetailAndBookingScreenState
                     Expanded(
                       child: Text(
                         room.status == RoomStatus.held
-                            ? 'Kamar ini sedang ditahan selama 20 menit untuk proses pembayaran calon penghuni lain (FR-14).'
+                            ? 'Kamar ini sedang ditahan selama 20 menit untuk proses pembayaran calon penghuni lain.'
                             : 'Kamar ini sudah terisi. Silakan pilih kamar lain yang berstatus Kosong.',
                       ),
                     ),
@@ -454,71 +416,46 @@ class _RoomDetailAndBookingScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Formulir Pemesanan Online (FR-13)',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          onPressed: _fillSampleApplicant,
-                          icon: const Icon(Icons.auto_fix_high, size: 16),
-                          label: const Text('Isi Data Uji'),
-                        ),
-                      ],
+                    const Text(
+                      'Formulir Pemesanan Online',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: EstopaColors.textPrimary,
+                      ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _nameCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Nama Lengkap Sesuai KTP',
                         prefixIcon: Icon(Icons.person_outline),
-                        border: OutlineInputBorder(),
                       ),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _phoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Nomor HP (WhatsApp)',
-                              prefixIcon: Icon(Icons.phone_android),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => v == null || v.trim().isEmpty
-                                ? 'Wajib diisi'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _emailCtrl,
-                            keyboardType: TextInputType.emailAddress,
-                            decoration: const InputDecoration(
-                              labelText: 'Email Aktif',
-                              prefixIcon: Icon(Icons.email_outlined),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) =>
-                                v == null || !v.contains('@')
-                                    ? 'Email tidak valid'
-                                    : null,
-                          ),
-                        ),
-                      ],
+                    TextFormField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Nomor HP (WhatsApp)',
+                        prefixIcon: Icon(Icons.phone_android),
+                      ),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Email Aktif',
+                        prefixIcon: Icon(Icons.email_outlined),
+                      ),
+                      validator: (v) => v == null || !v.contains('@')
+                          ? 'Email tidak valid'
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -526,77 +463,54 @@ class _RoomDetailAndBookingScreenState
                       decoration: const InputDecoration(
                         labelText: 'Alamat Asal',
                         prefixIcon: Icon(Icons.home_outlined),
-                        border: OutlineInputBorder(),
                       ),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _parentNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nama Orang Tua / Wali',
-                              prefixIcon: Icon(Icons.family_restroom),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => v == null || v.trim().isEmpty
-                                ? 'Wajib diisi'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _parentPhoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'No. HP Orang Tua (Darurat)',
-                              prefixIcon: Icon(Icons.call_outlined),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => v == null || v.trim().isEmpty
-                                ? 'Wajib diisi'
-                                : null,
-                          ),
-                        ),
-                      ],
+                    TextFormField(
+                      controller: _parentNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Orang Tua / Wali',
+                        prefixIcon: Icon(Icons.family_restroom),
+                      ),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _ktpNumberCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'NIK KTP (16 Digit)',
-                              prefixIcon: Icon(Icons.badge_outlined),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => v == null || v.trim().length < 8
-                                ? 'Masukkan NIK KTP'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _passwordCtrl,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Buat Password Akun',
-                              prefixIcon: Icon(Icons.lock_outline),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => v == null || v.length < 6
-                                ? 'Minimal 6 karakter'
-                                : null,
-                          ),
-                        ),
-                      ],
+                    TextFormField(
+                      controller: _parentPhoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'No. HP Orang Tua (Darurat)',
+                        prefixIcon: Icon(Icons.call_outlined),
+                      ),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _ktpNumberCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'NIK KTP (16 Digit)',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                      ),
+                      validator: (v) => v == null || v.trim().length < 8
+                          ? 'Masukkan NIK KTP'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _passwordCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Buat Password Akun',
+                        prefixIcon: Icon(Icons.lock_outline),
+                      ),
+                      validator: (v) => v == null || v.length < 6
+                          ? 'Minimal 6 karakter'
+                          : null,
                     ),
                     const SizedBox(height: 16),
 
@@ -732,7 +646,7 @@ class _RoomDetailAndBookingScreenState
                             onChanged: (v) =>
                                 setState(() => _ktpConsent = v ?? false),
                             title: const Text(
-                              'Saya menyetujui foto KTP & biodata saya disimpan untuk administrasi Estopa Kos. Data otomatis dihapus jika pembayaran kedaluwarsa (NFR-03, NFR-04).',
+                              'Saya menyetujui foto KTP & biodata saya disimpan untuk administrasi Estopa Kos. Data otomatis dihapus jika pembayaran kedaluwarsa.',
                               style: TextStyle(fontSize: 12),
                             ),
                           ),
@@ -962,7 +876,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
           ],
         ),
         content: Text(
-          'Sesuai kriteria FR-15 & NFR-04:\n'
+          'Waktu pembayaran 20 menit telah berakhir:\n'
           '• Kode QR Pemesanan (${widget.hold.id}) tidak berlaku lagi.\n'
           '• Kamar ${widget.hold.roomNumber} kembali berstatus Kosong.\n'
           '• Data biodata sementara dan file KTP (${widget.hold.ktpFileName}) telah dihapus otomatis dari sistem.',
@@ -1457,7 +1371,9 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       value: AppFormatters.currency(hold.roomSubtotal),
                     ),
                     _PriceRow(
-                      label: 'Biaya Air (Rp35.000 × ${hold.months})',
+                      label: hold.isTestOneRupiah
+                          ? 'Biaya Air (Mode Uji Rp1)'
+                          : 'Biaya Air (Rp35.000 × ${hold.months})',
                       value: AppFormatters.currency(hold.waterSubtotal),
                     ),
                     _PriceRow(
@@ -1517,7 +1433,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       onPressed: _handleSuccessWebhook,
                       icon: const Icon(Icons.check_circle_outline),
                       label: const Text(
-                        'Simulasi Webhook: Pembayaran Berhasil (FR-16)',
+                        'Simulasi Webhook: Pembayaran Berhasil',
                       ),
                     ),
                   ),
@@ -1534,7 +1450,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       },
                       icon: const Icon(Icons.timer_off_outlined),
                       label: const Text(
-                        'Simulasi Waktu 20 Menit Habis / Kedaluwarsa (FR-15)',
+                        'Simulasi Waktu 20 Menit Habis / Kedaluwarsa',
                       ),
                     ),
                   ),

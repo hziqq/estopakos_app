@@ -776,6 +776,7 @@ class _AdminTenantsAndRoomsTab extends StatefulWidget {
 class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
   String _searchQuery = '';
   bool _showRoomsView = false;
+  String _tenantStatusFilter = 'ALL'; // ALL, ACTIVE, INACTIVE
 
   void _showAddTenantModal(BuildContext context) {
     final availRooms = widget.store.availableRooms;
@@ -1194,6 +1195,25 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   'Periode Sewa',
                   '${AppFormatters.date(tenant.leaseStartDate)} s.d. ${AppFormatters.date(tenant.leaseEndDate)}',
                 ),
+                const Divider(height: 22),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.edit_note_rounded,
+                      size: 18,
+                      color: EstopaColors.accent,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'Edit Data Penghuni',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: EstopaColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: nameCtrl,
@@ -1202,16 +1222,19 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(labelText: 'Nomor HP'),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(labelText: 'Email'),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: ktpCtrl,
+                  keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'NIK KTP'),
                 ),
                 const SizedBox(height: 8),
@@ -1227,6 +1250,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: parentPhoneCtrl,
+                  keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(labelText: 'HP Orang Tua'),
                 ),
                 const Divider(height: 22),
@@ -1235,34 +1259,41 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: newPwdCtrl,
-                        decoration: const InputDecoration(
-                          hintText: 'Password baru...',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () {
-                        if (newPwdCtrl.text.trim().length < 4) return;
-                        widget.store.resetTenantPassword(
-                          tenant.id,
-                          newPwdCtrl.text.trim(),
-                        );
+                TextField(
+                  controller: newPwdCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Password Baru (min. 4 karakter)',
+                    hintText: 'Masukkan kata sandi baru...',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      if (newPwdCtrl.text.trim().length < 4) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Password penghuni berhasil direset!'),
+                            content: Text('Password baru minimal 4 karakter.'),
                           ),
                         );
-                      },
-                      child: const Text('Reset'),
-                    ),
-                  ],
+                        return;
+                      }
+                      widget.store.resetTenantPassword(
+                        tenant.id,
+                        newPwdCtrl.text.trim(),
+                      );
+                      newPwdCtrl.clear();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Password penghuni berhasil direset!'),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.lock_reset_rounded, size: 17),
+                    label: const Text('Reset Kata Sandi'),
+                  ),
                 ),
               ],
             ),
@@ -1294,10 +1325,20 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           ),
           FilledButton(
             onPressed: () {
+              final cleanedName = nameCtrl.text.trim();
+              final cleanedPhone = phoneCtrl.text.trim();
+              if (cleanedName.isEmpty || cleanedPhone.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Nama lengkap dan nomor HP wajib diisi.'),
+                  ),
+                );
+                return;
+              }
               widget.store.updateTenantByAdmin(
                 tenantId: tenant.id,
-                fullName: nameCtrl.text,
-                phone: phoneCtrl.text,
+                fullName: cleanedName,
+                phone: cleanedPhone,
                 email: emailCtrl.text,
                 originAddress: addressCtrl.text,
                 parentName: parentNameCtrl.text,
@@ -1305,8 +1346,13 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 ktpNumber: ktpCtrl.text,
               );
               Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Data penghuni $cleanedName berhasil diperbarui!'),
+                ),
+              );
             },
-            child: const Text('Simpan'),
+            child: const Text('Simpan Perubahan'),
           ),
         ],
       ),
@@ -1432,7 +1478,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           b.ktpNumber.contains(q);
     }).toList();
 
-    final filteredTenants = widget.store.tenants.where((t) {
+    final searchedTenants = widget.store.tenants.where((t) {
       if (q.isEmpty) return true;
       return t.fullName.toLowerCase().contains(q) ||
           t.roomNumberSnapshot.toLowerCase().contains(q) ||
@@ -1440,6 +1486,31 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           t.email.toLowerCase().contains(q) ||
           t.ktpNumber.contains(q);
     }).toList();
+
+    final activeTenantCount = searchedTenants.where((t) => t.isActive).length;
+    final inactiveTenantCount =
+        searchedTenants.where((t) => !t.isActive).length;
+
+    final statusFilteredTenants = searchedTenants.where((t) {
+      if (_tenantStatusFilter == 'ACTIVE') return t.isActive;
+      if (_tenantStatusFilter == 'INACTIVE') return !t.isActive;
+      return true;
+    }).toList();
+
+    // Penghuni aktif selalu di atas, penghuni nonaktif otomatis pindah ke bawah
+    final filteredTenants = [
+      ...statusFilteredTenants.where((t) => t.isActive),
+      ...statusFilteredTenants.where((t) => !t.isActive),
+    ];
+
+    final showHoldsSection =
+        _tenantStatusFilter != 'INACTIVE' && filteredHolds.isNotEmpty;
+
+    final tenantSectionTitle = _tenantStatusFilter == 'ACTIVE'
+        ? 'Penghuni Aktif (${filteredTenants.length})'
+        : _tenantStatusFilter == 'INACTIVE'
+            ? 'Penghuni Nonaktif (${filteredTenants.length})'
+            : 'Penghuni Aktif & Nonaktif (${filteredTenants.length})';
 
     final filteredRooms = widget.store.rooms.where((r) {
       if (q.isEmpty) return true;
@@ -1523,19 +1594,54 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
             ),
           ),
         ),
-        if (!_showRoomsView)
+        if (!_showRoomsView) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  EstopaFilterPill(
+                    label: 'Semua (${searchedTenants.length})',
+                    selected: _tenantStatusFilter == 'ALL',
+                    onTap: () => setState(() => _tenantStatusFilter = 'ALL'),
+                  ),
+                  const SizedBox(width: 8),
+                  EstopaFilterPill(
+                    label: 'Aktif ($activeTenantCount)',
+                    selected: _tenantStatusFilter == 'ACTIVE',
+                    icon: Icons.check_circle_outline_rounded,
+                    onTap: () =>
+                        setState(() => _tenantStatusFilter = 'ACTIVE'),
+                  ),
+                  const SizedBox(width: 8),
+                  EstopaFilterPill(
+                    label: 'Nonaktif ($inactiveTenantCount)',
+                    selected: _tenantStatusFilter == 'INACTIVE',
+                    icon: Icons.person_off_outlined,
+                    onTap: () =>
+                        setState(() => _tenantStatusFilter = 'INACTIVE'),
+                  ),
+                ],
+              ),
+            ),
+          ),
           Expanded(
-            child: (filteredHolds.isEmpty && filteredTenants.isEmpty)
-                ? const Center(
+            child: (!showHoldsSection && filteredTenants.isEmpty)
+                ? Center(
                     child: Text(
-                      'Tidak ada data calon penghuni / penghuni.',
-                      style: TextStyle(color: EstopaColors.muted),
+                      _tenantStatusFilter == 'INACTIVE'
+                          ? 'Belum ada penghuni berstatus nonaktif.'
+                          : _tenantStatusFilter == 'ACTIVE'
+                              ? 'Tidak ada penghuni aktif yang cocok.'
+                              : 'Tidak ada data calon penghuni / penghuni.',
+                      style: const TextStyle(color: EstopaColors.muted),
                     ),
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                     children: [
-                      if (filteredHolds.isNotEmpty) ...[
+                      if (showHoldsSection) ...[
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Row(
@@ -1636,7 +1742,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text(
-                            'Penghuni Terdaftar & Alumni (${filteredTenants.length})',
+                            tenantSectionTitle,
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5,
@@ -1651,6 +1757,9 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                               _decodeKtpBytes(t.ktpImageBase64) != null;
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
+                            color: t.isActive
+                                ? EstopaColors.card
+                                : EstopaColors.surface.withValues(alpha: 0.65),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(18),
                               onTap: () =>
@@ -1688,10 +1797,12 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                                             t.fullName,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontWeight: FontWeight.w700,
                                               fontSize: 14,
-                                              color: EstopaColors.textPrimary,
+                                              color: t.isActive
+                                                  ? EstopaColors.textPrimary
+                                                  : EstopaColors.muted,
                                             ),
                                           ),
                                           const SizedBox(height: 2),
@@ -1708,9 +1819,53 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                                       ),
                                     ),
                                     const SizedBox(width: 6),
-                                    t.isActive
-                                        ? EstopaStatusBadge.success('Aktif')
-                                        : EstopaStatusBadge.neutral('Nonaktif'),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        t.isActive
+                                            ? EstopaStatusBadge.success('Aktif')
+                                            : EstopaStatusBadge.neutral(
+                                                'Nonaktif',
+                                              ),
+                                        const SizedBox(height: 4),
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: () =>
+                                              _showTenantDetailAndActions(
+                                                context,
+                                                t,
+                                              ),
+                                          child: const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 13,
+                                                  color: EstopaColors.accent,
+                                                ),
+                                                SizedBox(width: 3),
+                                                Text(
+                                                  'Edit',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: EstopaColors.accent,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1720,8 +1875,8 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                       ],
                     ],
                   ),
-          )
-        else
+          ),
+        ] else
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),

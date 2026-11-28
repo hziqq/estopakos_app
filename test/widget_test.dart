@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cntohaplikasi/main.dart';
 import 'package:cntohaplikasi/models/models.dart';
 import 'package:cntohaplikasi/screens/admin_dashboard_screen.dart';
+import 'package:cntohaplikasi/screens/booking_flow_screen.dart';
+import 'package:cntohaplikasi/screens/login_screen.dart';
 import 'package:cntohaplikasi/screens/tenant_dashboard_screen.dart';
 import 'package:cntohaplikasi/state/estopa_store.dart';
 import 'package:cntohaplikasi/utils/security.dart';
@@ -124,9 +126,38 @@ void main() {
       expect(loginRes.role, UserRole.tenant);
     });
 
+    test('Aplikasi baru mulai kosong tanpa penghuni dummy dan semua kamar kosong', () {
+      final store = EstopaStore();
+      expect(store.tenants, isEmpty);
+      expect(store.bookingHolds, isEmpty);
+      expect(store.invoices, isEmpty);
+      expect(store.payments, isEmpty);
+      expect(store.complaints, isEmpty);
+      expect(store.announcements, isEmpty);
+      expect(store.rooms.length, 40);
+      expect(store.availableRooms.length, 40);
+    });
+
     test('FR-21 & NFR-07: Kosongkan kamar menonaktifkan akun tapi menjaga riwayat', () {
       final store = EstopaStore();
+      final room2 = store.rooms.firstWhere((r) => r.id == 'RM-2');
+      final hold = store.createBookingHold(
+        room: room2,
+        months: 1,
+        fullName: 'Nadia Salsabila',
+        phone: '081260001111',
+        email: 'nadia@gmail.com',
+        originAddress: 'Medan',
+        parentName: 'H. Ahmad',
+        parentPhone: '081361112222',
+        password: 'password123',
+        ktpNumber: '1209015504040001',
+        ktpFileName: 'ktp_nadia.jpg',
+        ktpConsent: true,
+      );
+      store.completeBookingPayment(hold.id, hold);
       final paymentsBefore = store.payments.length;
+      expect(paymentsBefore, 1);
 
       // Kosongkan Kamar 2 milik Nadia
       store.vacateRoom('RM-2');
@@ -142,6 +173,18 @@ void main() {
 
     test('FR-23 s.d. FR-28: Alur keluhan dan status baca pengumuman berjalan', () {
       final store = EstopaStore();
+      store.addTenantByAdmin(
+        fullName: 'Penghuni Uji',
+        phone: '081260009999',
+        email: 'uji@gmail.com',
+        originAddress: 'Medan',
+        parentName: 'Ortu Uji',
+        parentPhone: '081360009999',
+        password: 'password123',
+        ktpNumber: '1271010101010099',
+        roomId: 'RM-2',
+        monthsPaid: 1,
+      );
       final tenant = store.tenants.firstWhere((t) => t.isActive);
 
       store.createComplaint(
@@ -357,6 +400,136 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Data Penghuni & KTP: Citra Kirana'), findsOneWidget);
       expect(find.text('Perbesar KTP'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Login Admin pakai username & password, tanpa tombol pintasan demo',
+    (WidgetTester tester) async {
+      final store = EstopaStore();
+
+      // Login admin gagal jika password salah
+      expect(store.login('admin', 'salah').success, isFalse);
+      // Login admin berhasil dengan username 'admin' + password valid
+      final ok = store.login('admin', 'admin123');
+      expect(ok.success, isTrue);
+      expect(ok.role, UserRole.admin);
+      store.logout();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tidak ada lagi tombol pintasan akun demo / 1-tap Masuk Admin
+      expect(find.text('Pintasan Akun Demo'), findsNothing);
+      expect(find.text('Masuk Admin'), findsNothing);
+      expect(find.text('Username, Email, atau Nomor HP'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Formulir pemesanan tidak memiliki tombol Isi Data Uji',
+    (WidgetTester tester) async {
+      final store = EstopaStore();
+      final room = store.rooms.firstWhere((r) => r.number == '1');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RoomDetailAndBookingScreen(store: store, room: room),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Formulir Pemesanan Online'), findsOneWidget);
+      expect(find.text('Isi Data Uji'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Admin filter penghuni Aktif/Nonaktif, nonaktif di bawah, dan edit data penghuni',
+    (WidgetTester tester) async {
+      final store = EstopaStore();
+      store.addTenantByAdmin(
+        fullName: 'Penghuni Pertama',
+        phone: '081211110001',
+        email: 'pertama@gmail.com',
+        originAddress: 'Medan',
+        parentName: 'Ayah Pertama',
+        parentPhone: '081311110001',
+        password: 'password123',
+        ktpNumber: '1271010101010001',
+        roomId: 'RM-1',
+        monthsPaid: 1,
+      );
+      store.addTenantByAdmin(
+        fullName: 'Penghuni Kedua',
+        phone: '081211110002',
+        email: 'kedua@gmail.com',
+        originAddress: 'Binjai',
+        parentName: 'Ayah Kedua',
+        parentPhone: '081311110002',
+        password: 'password123',
+        ktpNumber: '1271010101010002',
+        roomId: 'RM-2',
+        monthsPaid: 1,
+      );
+      final targetTenant = store.tenants.firstWhere(
+        (t) => t.fullName == 'Penghuni Pertama',
+      );
+      final secondActive = store.tenants.firstWhere(
+        (t) => t.fullName == 'Penghuni Kedua',
+      );
+
+      // Nonaktifkan penghuni pertama
+      store.vacateRoom(targetTenant.roomId!);
+      expect(targetTenant.isActive, isFalse);
+
+      await tester.pumpWidget(
+        MaterialApp(home: AdminDashboardScreen(store: store)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Penghuni').last);
+      await tester.pumpAndSettle();
+
+      final expectedActive = store.tenants.where((t) => t.isActive).length;
+      final expectedInactive = store.tenants.where((t) => !t.isActive).length;
+
+      // Filter pill Aktif dan Nonaktif tampil
+      expect(find.text('Aktif ($expectedActive)'), findsOneWidget);
+      expect(find.text('Nonaktif ($expectedInactive)'), findsOneWidget);
+
+      // Pada tampilan Semua, penghuni nonaktif harus berada di bawah penghuni aktif
+      final activeY = tester.getTopLeft(find.text(secondActive.fullName)).dy;
+      final inactiveY = tester.getTopLeft(find.text(targetTenant.fullName)).dy;
+      expect(inactiveY, greaterThan(activeY));
+
+      // Filter ke Nonaktif: hanya penghuni nonaktif yang tampil
+      await tester.tap(find.text('Nonaktif ($expectedInactive)'));
+      await tester.pumpAndSettle();
+      expect(find.text(targetTenant.fullName), findsOneWidget);
+      expect(find.text(secondActive.fullName), findsNothing);
+
+      // Filter ke Aktif: penghuni nonaktif hilang, penghuni aktif tampil
+      await tester.tap(find.text('Aktif ($expectedActive)'));
+      await tester.pumpAndSettle();
+      expect(find.text(targetTenant.fullName), findsNothing);
+      expect(find.text(secondActive.fullName), findsOneWidget);
+
+      // Edit data penghuni lewat tombol Edit
+      await tester.tap(find.text('Edit').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Data Penghuni'), findsOneWidget);
+
+      final nameField = find.widgetWithText(TextField, 'Nama Lengkap');
+      await tester.enterText(nameField, 'Nama Baru Teruji');
+      await tester.tap(find.text('Simpan Perubahan'));
+      await tester.pumpAndSettle();
+
+      expect(secondActive.fullName, 'Nama Baru Teruji');
+      expect(find.text('Nama Baru Teruji'), findsOneWidget);
     },
   );
 }

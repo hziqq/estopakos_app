@@ -203,7 +203,7 @@ class EstopaEmailService {
       </table>
 
       <p style="font-size: 12px; color: #666; margin-top: 24px;">
-        Email ini dikirim secara otomatis oleh Sistem Informasi Manajemen Estopa Kos (FR-16).
+        Email ini dikirim secara otomatis oleh Sistem Informasi Manajemen Estopa Kos.
       </p>
     </div>
   </div>

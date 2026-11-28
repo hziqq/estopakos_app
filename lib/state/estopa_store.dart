@@ -19,6 +19,7 @@ class LoginResult {
 
 class EstopaStore extends ChangeNotifier {
   // Admin credentials
+  static const String adminUsername = 'admin';
   static const String adminEmail = 'haziqalfareza06@gmail.com';
   static const String adminPhone = '08116001234';
   static const String adminPassword = 'admin123';
@@ -446,336 +447,6 @@ class EstopaStore extends ChangeNotifier {
         status: RoomStatus.available,
       ),
     );
-
-    final now = DateTime.now();
-    final defaultHash = PasswordSecurity.hashPassword('password123');
-
-    // Seed 3 penghuni aktif + 1 penghuni lama nonaktif untuk simulasi semua skenario PRD
-    final t1 = Tenant(
-      id: 'TNT-001',
-      fullName: 'Nadia Salsabila Siregar',
-      phone: '081260001111',
-      email: 'nadia@gmail.com',
-      originAddress: 'Jl. Sisingamangaraja No. 45, Rantauprapat',
-      parentName: 'H. Ahmad Siregar',
-      parentPhone: '081361112222',
-      password: defaultHash,
-      ktpNumber: '1209015504040001',
-      ktpFileName: 'ktp_nadia_siregar.jpg',
-      ktpConsentAccepted: true,
-      roomId: 'RM-2',
-      roomNumberSnapshot: '2',
-      isActive: true,
-      leaseStartDate: now.subtract(const Duration(days: 28)),
-      leaseEndDate: now.add(const Duration(days: 2)),
-    );
-
-    final t2 = Tenant(
-      id: 'TNT-002',
-      fullName: 'Rizky Pratama Ginting',
-      phone: '081260002222',
-      email: 'rizky@gmail.com',
-      originAddress: 'Jl. Veteran No. 12, Kabanjahe, Karo',
-      parentName: 'Bapak Darmawan Ginting',
-      parentPhone: '081362223333',
-      password: defaultHash,
-      ktpNumber: '1206011208030002',
-      ktpFileName: 'ktp_rizky_ginting.jpg',
-      ktpConsentAccepted: true,
-      roomId: 'RM-23',
-      roomNumberSnapshot: '23',
-      isActive: true,
-      leaseStartDate: now.subtract(const Duration(days: 33)),
-      leaseEndDate: now.subtract(const Duration(days: 3)),
-    );
-
-    final t3 = Tenant(
-      id: 'TNT-003',
-      fullName: 'Kevin Immanuel Simanjuntak',
-      phone: '081260003333',
-      email: 'kevin@gmail.com',
-      originAddress: 'Jl. Diponegoro No. 88, Balige, Toba',
-      parentName: 'Bapak Poltak Simanjuntak',
-      parentPhone: '081363334444',
-      password: defaultHash,
-      ktpNumber: '1212012101040003',
-      ktpFileName: 'ktp_kevin_simanjuntak.jpg',
-      ktpConsentAccepted: true,
-      roomId: 'RM-24',
-      roomNumberSnapshot: '24',
-      isActive: true,
-      leaseStartDate: now.subtract(const Duration(days: 5)),
-      leaseEndDate: now.add(const Duration(days: 85)),
-    );
-
-    final t4Inactive = Tenant(
-      id: 'TNT-004',
-      fullName: 'Dinda Maharani Nasution (Alumni)',
-      phone: '081260004444',
-      email: 'dinda@gmail.com',
-      originAddress: 'Jl. Sudirman No. 19, Padangsidimpuan',
-      parentName: 'Bapak Syahrul Nasution',
-      parentPhone: '081364445555',
-      password: defaultHash,
-      ktpNumber: '1277014402020004',
-      ktpFileName: 'ktp_dinda_nasution.jpg',
-      ktpConsentAccepted: true,
-      roomId: null,
-      roomNumberSnapshot: '12 (Sudah Keluar)',
-      isActive: false,
-      leaseStartDate: now.subtract(const Duration(days: 120)),
-      leaseEndDate: now.subtract(const Duration(days: 30)),
-    );
-
-    _tenants.addAll([t1, t2, t3, t4Inactive]);
-
-    // Tandai kamar yang sudah terisi (12 kamar terisi dari 39 kamar)
-    _occupyRoom('RM-2', t1.id);
-    _occupyRoom('RM-23', t2.id);
-    _occupyRoom('RM-24', t3.id);
-
-    final extraOccupiedNumbers = [
-      '3',
-      '7',
-      '11',
-      '15',
-      '17',
-      '25',
-      '29',
-      '35',
-      '36',
-    ];
-    for (int idx = 0; idx < extraOccupiedNumbers.length; idx++) {
-      final numStr = extraOccupiedNumbers[idx];
-      final room = _rooms.firstWhere((r) => r.number == numStr);
-      final tenantId = 'TNT-10$idx';
-      final tenant = Tenant(
-        id: tenantId,
-        fullName: 'Penghuni Kamar $numStr',
-        phone: '08126999000$idx',
-        email: 'kamar$numStr@gmail.com',
-        originAddress: 'Sumatera Utara',
-        parentName: 'Orang Tua Kamar $numStr',
-        parentPhone: '08136999000$idx',
-        password: defaultHash,
-        ktpNumber: '127101000000000$idx',
-        ktpFileName: 'ktp_kamar_$numStr.jpg',
-        ktpConsentAccepted: true,
-        roomId: room.id,
-        roomNumberSnapshot: room.number,
-        isActive: true,
-        leaseStartDate: now.subtract(const Duration(days: 15)),
-        leaseEndDate: now.add(const Duration(days: 15)),
-      );
-      _tenants.add(tenant);
-      _occupyRoom(room.id, tenant.id);
-    }
-
-    // Seed Tagihan (Invoices)
-    _invoices.add(
-      Invoice(
-        id: 'INV-2026-001',
-        tenantId: t1.id,
-        tenantName: t1.fullName,
-        roomNumber: '2',
-        roomPricePerMonth: 1300000,
-        selectedMonths: 1,
-        dueDate: now.add(const Duration(days: 2)),
-        status: InvoiceStatus.unpaid,
-        lateDays: 0,
-        sentReminders: ['H-3', 'H-2'],
-      ),
-    );
-
-    _invoices.add(
-      Invoice(
-        id: 'INV-2026-002',
-        tenantId: t2.id,
-        tenantName: t2.fullName,
-        roomNumber: '23',
-        roomPricePerMonth: 1500000,
-        selectedMonths: 1,
-        dueDate: now.subtract(const Duration(days: 3)),
-        status: InvoiceStatus.overdue,
-        lateDays: 3,
-        sentReminders: ['H-3', 'H-2', 'H-1', 'Jatuh Tempo', 'Terlambat'],
-      ),
-    );
-
-    _invoices.add(
-      Invoice(
-        id: 'INV-2026-003',
-        tenantId: t3.id,
-        tenantName: t3.fullName,
-        roomNumber: '24',
-        roomPricePerMonth: 900000,
-        selectedMonths: 3,
-        dueDate: now.subtract(const Duration(days: 5)),
-        status: InvoiceStatus.paid,
-        lateDays: 0,
-        paidAt: now.subtract(const Duration(days: 5)),
-      ),
-    );
-
-    // Seed Riwayat Pembayaran (FR-09, FR-10)
-    _payments.addAll([
-      PaymentRecord(
-        id: 'PAY-001',
-        tenantId: t1.id,
-        tenantName: t1.fullName,
-        roomNumber: '2',
-        type: 'Pemesanan Awal',
-        months: 1,
-        roomCost: 1300000,
-        waterCost: 35000,
-        transactionFee: 4000,
-        lateFee: 0,
-        totalAmount: 1339000,
-        paidAt: now.subtract(const Duration(days: 28)),
-        gatewayReference: 'GW-SANDBOX-98211',
-      ),
-      PaymentRecord(
-        id: 'PAY-002',
-        tenantId: t3.id,
-        tenantName: t3.fullName,
-        roomNumber: '24',
-        type: 'Tagihan Sewa (3 Bulan)',
-        months: 3,
-        roomCost: 900000 * 3,
-        waterCost: 35000 * 3,
-        transactionFee: 4000,
-        lateFee: 0,
-        totalAmount: CostConstants.calculateTotal(
-          roomPricePerMonth: 900000,
-          months: 3,
-        ),
-        paidAt: now.subtract(const Duration(days: 5)),
-        gatewayReference: 'GW-SANDBOX-98450',
-      ),
-      PaymentRecord(
-        id: 'PAY-003',
-        tenantId: t4Inactive.id,
-        tenantName: t4Inactive.fullName,
-        roomNumber: '12',
-        type: 'Tagihan Sewa',
-        months: 1,
-        roomCost: 900000,
-        waterCost: 35000,
-        transactionFee: 4000,
-        lateFee: 0,
-        totalAmount: 939000,
-        paidAt: now.subtract(const Duration(days: 60)),
-        gatewayReference: 'GW-SANDBOX-97102',
-      ),
-    ]);
-
-    // Seed Pengeluaran Kos (FR-11)
-    _expenses.addAll([
-      ExpenseRecord(
-        id: 'EXP-001',
-        title: 'Tagihan Air PDAM Tirtanadi & Pompa',
-        category: 'Air & Utilitas',
-        amount: 420000,
-        date: now.subtract(const Duration(days: 10)),
-        notes: 'Pembayaran PDAM bulanan gedung 4 lantai',
-      ),
-      ExpenseRecord(
-        id: 'EXP-002',
-        title: 'Token Listrik Area Koridor & Parkir',
-        category: 'Listrik',
-        amount: 350000,
-        date: now.subtract(const Duration(days: 7)),
-        notes: 'Lampu lorong lantai 1-4 dan pompa air',
-      ),
-      ExpenseRecord(
-        id: 'EXP-003',
-        title: 'Langganan Internet Wi-Fi Bisnis',
-        category: 'Internet',
-        amount: 550000,
-        date: now.subtract(const Duration(days: 4)),
-        notes: 'IndiHome + router lantai 1 s.d. 4',
-      ),
-    ]);
-
-    // Seed Keluhan (FR-23 s.d. FR-25)
-    _complaints.addAll([
-      Complaint(
-        id: 'CMP-001',
-        tenantId: t1.id,
-        tenantName: t1.fullName,
-        roomNumber: '2',
-        category: 'Air / Kamar Mandi',
-        description:
-            'Kran wastafel kamar mandi agak menetes sejak kemarin sore.',
-        attachmentName: 'foto_kran_2.jpg',
-        createdAt: now.subtract(const Duration(days: 1)),
-        status: ComplaintStatus.inProgress,
-        adminNote:
-            'Penjaga kos (Bang Hendra) dijadwalkan ganti seal sore ini.',
-      ),
-      Complaint(
-        id: 'CMP-002',
-        tenantId: t2.id,
-        tenantName: t2.fullName,
-        roomNumber: '23',
-        category: 'Wi-Fi / Internet',
-        description: 'Sinyal Wi-Fi lantai 3 agak lambat saat malam hari.',
-        createdAt: now.subtract(const Duration(days: 3)),
-        status: ComplaintStatus.resolved,
-        adminNote: 'Access point lantai 3 sudah di-restart dan ganti channel.',
-      ),
-    ]);
-
-    // Seed Pengumuman (FR-26 s.d. FR-28)
-    _announcements.addAll([
-      Announcement(
-        id: 'ANN-001',
-        title: 'Pembersihan Tandon Air Utama Lantai 4',
-        content:
-            'Diberitahukan kepada seluruh penghuni Estopa Kos bahwa pada hari Sabtu pukul 09.00 - 11.00 WIB akan dilakukan pengurasan tandon air utama. Mohon menampung air secukupnya.',
-        createdAt: now.subtract(const Duration(days: 2)),
-        readByTenantIds: [t1.id, t3.id],
-      ),
-      Announcement(
-        id: 'ANN-002',
-        title: 'Ketertiban Jam Tamu & Kunci Gerbang Malam',
-        content:
-            'Batas jam berkunjung tamu adalah pukul 22.00 WIB. Gerbang utama dikunci pukul 23.00 WIB demi keamanan bersama.',
-        createdAt: now.subtract(const Duration(days: 6)),
-        readByTenantIds: [t1.id, t2.id, t3.id],
-      ),
-    ]);
-
-    // Seed Notifikasi Sistem & Email
-    _notifications.addAll([
-      AppNotification(
-        id: 'NTF-001',
-        targetAudience: t1.id,
-        channel: 'SISTEM & EMAIL',
-        title: 'Pengingat Tagihan H-2 (Kamar 2)',
-        message:
-            'Halo Nadia, tagihan sewa Kamar 2 akan jatuh tempo dalam 2 hari (${AppFormatters.date(now.add(const Duration(days: 2)))}).',
-        createdAt: now.subtract(const Duration(hours: 3)),
-      ),
-      AppNotification(
-        id: 'NTF-002',
-        targetAudience: t2.id,
-        channel: 'SISTEM & EMAIL',
-        title: 'Tagihan Terlambat 3 Hari (Kamar 23)',
-        message:
-            'Tagihan Kamar 23 telah melewati jatuh tempo 3 hari. Denda berjalan Rp50.000/hari. Segera lakukan pembayaran via QRIS.',
-        createdAt: now.subtract(const Duration(hours: 2)),
-      ),
-      AppNotification(
-        id: 'NTF-003',
-        targetAudience: 'ADMIN',
-        channel: 'SISTEM',
-        title: 'Peringatan Keterlambatan Tagihan',
-        message:
-            'Penghuni Rizky Pratama Ginting (Kamar 23) terlambat membayar 3 hari.',
-        createdAt: now.subtract(const Duration(hours: 2)),
-      ),
-    ]);
   }
 
   void _occupyRoom(String roomId, String tenantId) {
@@ -791,7 +462,8 @@ class EstopaStore extends ChangeNotifier {
   LoginResult login(String identifier, String password) {
     final cleanId = identifier.trim().toLowerCase();
 
-    if ((cleanId == adminEmail.toLowerCase() ||
+    if ((cleanId == adminUsername.toLowerCase() ||
+            cleanId == adminEmail.toLowerCase() ||
             cleanId == 'admin@estopakos.id' ||
             cleanId == adminPhone) &&
         PasswordSecurity.verifyPassword(password, _adminPasswordHash)) {
@@ -813,7 +485,7 @@ class EstopaStore extends ChangeNotifier {
           return const LoginResult(
             success: false,
             message:
-                'Akun Anda sudah tidak aktif karena masa sewa/kamar telah dikosongkan oleh Admin (FR-21).',
+                'Akun Anda sudah tidak aktif karena masa sewa/kamar telah dikosongkan oleh Admin.',
           );
         }
         final isPwdMatch =
@@ -823,7 +495,7 @@ class EstopaStore extends ChangeNotifier {
           return const LoginResult(
             success: false,
             message:
-                'Kata sandi salah. Hubungi Admin Estopa Kos jika memerlukan reset kata sandi (FR-22).',
+                'Kata sandi salah. Hubungi Admin Estopa Kos jika memerlukan reset kata sandi.',
           );
         }
         _currentUserRole = UserRole.tenant;

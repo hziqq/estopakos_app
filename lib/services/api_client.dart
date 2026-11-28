@@ -47,6 +47,7 @@ class EstopaApiClient {
 
   static const List<String> _localFallbackUrls = [
     'http://127.0.0.1:8080/api',
+    'http://192.168.1.60:8080/api',
     'http://192.168.1.8:8080/api',
     'http://192.168.1.97:8080/api',
     'http://192.168.1.32:8080/api',
