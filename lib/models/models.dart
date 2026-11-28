@@ -20,6 +20,10 @@ class CostConstants {
     required int months,
     int lateDays = 0,
   }) {
+    if (roomPricePerMonth == 1) {
+      final fineCost = lateDays > 0 ? lateFeePerDay * lateDays : 0;
+      return 1 + fineCost;
+    }
     final roomCost = roomPricePerMonth * months;
     final waterCost = waterFeePerMonth * months;
     final fineCost = lateDays > 0 ? lateFeePerDay * lateDays : 0;
@@ -54,6 +58,8 @@ class Room {
 
   bool get isLargeRoom =>
       facilities.contains('Kamar Besar') || pricePerMonth >= 1500000;
+
+  bool get isTestOneRupiahRoom => pricePerMonth == 1;
 
   String get effectivePhotoAsset =>
       (photoUrl != null && photoUrl!.isNotEmpty)
@@ -163,9 +169,11 @@ class BookingHold {
     this.isPaid = false,
   });
 
-  int get roomSubtotal => roomPricePerMonth * months;
-  int get waterSubtotal => CostConstants.waterFeePerMonth * months;
-  int get transactionFee => CostConstants.transactionFee;
+  bool get isTestOneRupiah => roomPricePerMonth == 1;
+  int get roomSubtotal => isTestOneRupiah ? 1 : roomPricePerMonth * months;
+  int get waterSubtotal =>
+      isTestOneRupiah ? 0 : CostConstants.waterFeePerMonth * months;
+  int get transactionFee => isTestOneRupiah ? 0 : CostConstants.transactionFee;
   int get totalAmount => CostConstants.calculateTotal(
         roomPricePerMonth: roomPricePerMonth,
         months: months,
@@ -203,9 +211,12 @@ class Invoice {
     List<String>? sentReminders,
   }) : sentReminders = sentReminders ?? [];
 
-  int get roomSubtotal => roomPricePerMonth * selectedMonths;
-  int get waterSubtotal => CostConstants.waterFeePerMonth * selectedMonths;
-  int get transactionFee => CostConstants.transactionFee;
+  bool get isTestOneRupiah => roomPricePerMonth == 1;
+  int get roomSubtotal =>
+      isTestOneRupiah ? 1 : roomPricePerMonth * selectedMonths;
+  int get waterSubtotal =>
+      isTestOneRupiah ? 0 : CostConstants.waterFeePerMonth * selectedMonths;
+  int get transactionFee => isTestOneRupiah ? 0 : CostConstants.transactionFee;
   int get lateFeeSubtotal =>
       status == InvoiceStatus.overdue && lateDays > 0
           ? CostConstants.lateFeePerDay * lateDays

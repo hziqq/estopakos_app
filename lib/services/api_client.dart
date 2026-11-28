@@ -3,29 +3,61 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
-/// Client HTTP REST API untuk komunikasi aplikasi Flutter dengan Backend PostgreSQL Estopa Kos.
+/// Client HTTP REST API untuk komunikasi aplikasi Flutter dengan Backend PostgreSQL Estopa Kos
+/// (mendukung server Cloud HTTPS seperti Render/Railway maupun server lokal LAN/ADB).
 class EstopaApiClient {
+  /// Isi URL backend online Anda di sini setelah deploy ke Render (mis. 'https://estopa-kos-api.onrender.com/api'),
+  /// atau jalankan flutter run --dart-define=API_BASE_URL=https://estopa-kos-api.onrender.com/api
+  static const String defaultCloudBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: '',
+  );
+
   String baseUrl;
-  final HttpClient _httpClient = HttpClient()
+
+  final HttpClient _localHttpClient = HttpClient()
     ..connectionTimeout = const Duration(seconds: 2);
 
+  final HttpClient _cloudHttpClient = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 25);
+
   EstopaApiClient({String? baseUrl})
-      : baseUrl = baseUrl ?? _defaultBaseUrl();
+      : baseUrl = _normalizeBaseUrl(baseUrl ?? _defaultBaseUrl());
 
   static String _defaultBaseUrl() {
+    if (defaultCloudBaseUrl.trim().isNotEmpty) {
+      return _normalizeBaseUrl(defaultCloudBaseUrl);
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return 'http://127.0.0.1:8080/api';
     }
     return 'http://localhost:8080/api';
   }
 
-  static const List<String> _fallbackUrls = [
+  static String _normalizeBaseUrl(String raw) {
+    var trimmed = raw.trim();
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (trimmed.isNotEmpty && !trimmed.endsWith('/api')) {
+      trimmed = '$trimmed/api';
+    }
+    return trimmed;
+  }
+
+  static const List<String> _localFallbackUrls = [
     'http://127.0.0.1:8080/api',
+    'http://192.168.1.8:8080/api',
+    'http://192.168.1.97:8080/api',
     'http://192.168.1.32:8080/api',
     'http://192.168.1.66:8080/api',
     'http://10.0.2.2:8080/api',
     'http://localhost:8080/api',
   ];
+
+  void setBaseUrl(String url) {
+    baseUrl = _normalizeBaseUrl(url);
+  }
 
   Future<Map<String, dynamic>> getJson(String path) async {
     return _request('GET', path);
@@ -57,10 +89,14 @@ class EstopaApiClient {
     String path, [
     Map<String, dynamic>? payload,
   ]) async {
-    final candidates = <String>[
-      baseUrl,
-      ..._fallbackUrls.where((u) => u != baseUrl),
-    ];
+    final cleanBase = _normalizeBaseUrl(baseUrl);
+    final isCloudUrl = cleanBase.startsWith('https://');
+    final candidates = isCloudUrl
+        ? <String>[cleanBase]
+        : <String>[
+            cleanBase,
+            ..._localFallbackUrls.where((u) => u != cleanBase),
+          ];
 
     Object? lastError;
     for (final candidateBase in candidates) {
@@ -71,6 +107,8 @@ class EstopaApiClient {
       } on SocketException catch (e) {
         lastError = e;
       } on TimeoutException catch (e) {
+        lastError = e;
+      } on HandshakeException catch (e) {
         lastError = e;
       }
     }
@@ -84,14 +122,19 @@ class EstopaApiClient {
     String path, [
     Map<String, dynamic>? payload,
   ]) async {
+    final isCloud = targetBaseUrl.startsWith('https://');
+    final client = isCloud ? _cloudHttpClient : _localHttpClient;
+    final timeout =
+        isCloud ? const Duration(seconds: 35) : const Duration(seconds: 3);
+
     final uri = Uri.parse('$targetBaseUrl$path');
-    final request = await _httpClient.openUrl(method, uri);
+    final request = await client.openUrl(method, uri);
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     if (payload != null) {
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       request.add(utf8.encode(jsonEncode(payload)));
     }
-    final response = await request.close().timeout(const Duration(seconds: 3));
+    final response = await request.close().timeout(timeout);
     final body = await response.transform(utf8.decoder).join();
     final decoded =
         body.trim().isEmpty ? <String, dynamic>{} : jsonDecode(body);

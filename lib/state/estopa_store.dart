@@ -428,6 +428,25 @@ class EstopaStore extends ChangeNotifier {
       );
     }
 
+    // Kamar khusus pengujian Payment Gateway Duitku QRIS nominal murni Rp1
+    _rooms.insert(
+      0,
+      Room(
+        id: 'RM-UJI-1',
+        number: 'UJI-1',
+        floor: 1,
+        pricePerMonth: 1,
+        facilities: [
+          'Mode Uji QRIS Rp1',
+          'Tanpa Biaya Air/Admin',
+          'Kamar Kecil',
+        ],
+        gender: RoomGender.putri,
+        photoUrl: 'assets/images/kamar_kecil.jpg',
+        status: RoomStatus.available,
+      ),
+    );
+
     final now = DateTime.now();
     final defaultHash = PasswordSecurity.hashPassword('password123');
 
@@ -1163,6 +1182,70 @@ class EstopaStore extends ChangeNotifier {
       'smtpUser': smtpUser,
       'smtpPass': smtpPass,
     });
+  }
+
+  /// Membuat transaksi QRIS nyata ke Duitku Payment Gateway melalui Backend API.
+  Future<Map<String, dynamic>?> createDuitkuPayment({
+    required String type,
+    String? holdId,
+    String? invoiceId,
+    required String roomNumber,
+    required int amount,
+    required String productDetails,
+    required String email,
+    required String phone,
+    required String customerName,
+    int expiryMinutes = 20,
+  }) async {
+    try {
+      return await apiClient.postJson('/payment/duitku/inquiry', {
+        'type': type,
+        'holdId': holdId,
+        'invoiceId': invoiceId,
+        'roomNumber': roomNumber,
+        'amount': amount,
+        'productDetails': productDetails,
+        'email': email,
+        'phone': phone,
+        'customerName': customerName,
+        'paymentMethod': 'SP',
+        'expiryMinutes': expiryMinutes,
+      });
+    } catch (e) {
+      return {
+        'success': false,
+        'statusCode': 'OFFLINE',
+        'statusMessage': 'Server backend tidak terjangkau ($e)',
+      };
+    }
+  }
+
+  /// Mengecek status pembayaran langsung ke API Duitku.com.
+  Future<Map<String, dynamic>?> checkDuitkuPaymentStatus({
+    required String merchantOrderId,
+    required String type,
+    String? holdId,
+    String? invoiceId,
+    String? roomNumber,
+    String? plainPassword,
+  }) async {
+    try {
+      return await apiClient.postJson('/payment/duitku/status', {
+        'merchantOrderId': merchantOrderId,
+        'type': type,
+        'holdId': holdId,
+        'invoiceId': invoiceId,
+        'roomNumber': roomNumber,
+        'plainPassword': plainPassword,
+      });
+    } catch (e) {
+      return {
+        'success': false,
+        'isPaid': false,
+        'statusCode': 'OFFLINE',
+        'statusMessage': 'Gagal menghubungi backend ($e)',
+      };
+    }
   }
 
   // ==================== TAGIHAN, QR 24 JAM, DENDA & PENGINGAT (FR-01 s.d. FR-08) ====================

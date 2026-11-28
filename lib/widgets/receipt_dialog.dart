@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
 class PaymentReceiptDialog extends StatelessWidget {
@@ -19,12 +20,16 @@ class PaymentReceiptDialog extends StatelessWidget {
     return AlertDialog(
       title: const Row(
         children: [
-          Icon(Icons.verified, color: Colors.green),
+          Icon(Icons.verified_rounded, color: EstopaColors.successText),
           SizedBox(width: 8),
           Expanded(
             child: Text(
               'Kwitansi Digital Estopa Kos',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+                color: EstopaColors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -33,9 +38,9 @@ class PaymentReceiptDialog extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade300),
+            color: EstopaColors.background,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: EstopaColors.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -47,13 +52,14 @@ class PaymentReceiptDialog extends StatelessWidget {
                     Text(
                       'ESTOPA KOS MEDAN',
                       style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                        color: EstopaColors.textPrimary,
                       ),
                     ),
                     Text(
                       'Jl. Sei Padang, Medan Baru, Kota Medan',
-                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                      style: TextStyle(fontSize: 11, color: EstopaColors.muted),
                     ),
                   ],
                 ),
@@ -71,11 +77,11 @@ class PaymentReceiptDialog extends StatelessWidget {
                 AppFormatters.currency(payment.roomCost),
               ),
               _ReceiptLine(
-                'Biaya Air (Rp35.000 × ${payment.months})',
+                'Biaya Air',
                 AppFormatters.currency(payment.waterCost),
               ),
               _ReceiptLine(
-                'Biaya Transaksi Gateway',
+                'Biaya Admin Gateway',
                 AppFormatters.currency(payment.transactionFee),
               ),
               if (payment.lateFee > 0)
@@ -121,8 +127,8 @@ class _ReceiptLine extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 12,
-              color: Colors.black87,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+              color: isBold ? EstopaColors.textPrimary : EstopaColors.muted,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w500,
             ),
           ),
           const SizedBox(width: 8),
@@ -132,7 +138,8 @@ class _ReceiptLine extends StatelessWidget {
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: isBold ? 14 : 12,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+                color: isBold ? EstopaColors.accent : EstopaColors.textPrimary,
+                fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
           ),

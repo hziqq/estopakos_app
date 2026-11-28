@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/public_home_screen.dart';
 import 'state/estopa_store.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   runApp(const EstopaKosApp());
@@ -27,16 +28,7 @@ class _EstopaKosAppState extends State<EstopaKosApp> {
     return MaterialApp(
       title: 'Sistem Informasi Manajemen Estopa Kos',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F766E), // Teal profesional Estopa Kos
-          brightness: Brightness.light,
-        ),
-        appBarTheme: const AppBarTheme(
-          centerTitle: false,
-        ),
-      ),
+      theme: EstopaTheme.light,
       home: PublicHomeScreen(store: _store),
     );
   }

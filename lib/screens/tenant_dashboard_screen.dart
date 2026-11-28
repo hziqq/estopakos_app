@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/qris_box.dart';
 import '../widgets/receipt_dialog.dart';
@@ -25,6 +27,7 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
         final tenant = widget.store.currentTenant;
         if (tenant == null || !tenant.isActive) {
           return Scaffold(
+            backgroundColor: EstopaColors.background,
             body: Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -55,66 +58,87 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
             .where((a) => !a.readByTenantIds.contains(tenant.id))
             .length;
 
+        const titles = ['Tagihan', 'Keluhan', 'Pengumuman', 'Profil'];
+
         return Scaffold(
+          backgroundColor: EstopaColors.background,
           appBar: AppBar(
+            backgroundColor: EstopaColors.background,
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tenant.fullName,
+                  titles[_selectedIndex],
                   style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: EstopaColors.textPrimary,
                   ),
                 ),
                 Text(
-                  'Penghuni Kamar ${tenant.roomNumberSnapshot} • Estopa Kos',
-                  style: const TextStyle(fontSize: 11),
+                  'Kamar ${tenant.roomNumberSnapshot} • ${tenant.fullName}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: EstopaColors.muted,
+                  ),
                 ),
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Keluar',
-                onPressed: () {
-                  widget.store.logout();
-                  Navigator.popUntil(context, (route) => route.isFirst);
-                },
-                icon: const Icon(Icons.logout),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: IconButton(
+                  tooltip: 'Keluar',
+                  style: IconButton.styleFrom(
+                    backgroundColor: EstopaColors.surface,
+                    foregroundColor: EstopaColors.textPrimary,
+                  ),
+                  onPressed: () {
+                    widget.store.logout();
+                    Navigator.popUntil(context, (route) => route.isFirst);
+                  },
+                  icon: const Icon(Icons.logout_rounded, size: 19),
+                ),
               ),
             ],
           ),
           body: pages[_selectedIndex],
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (idx) =>
-                setState(() => _selectedIndex = idx),
-            destinations: [
-              const NavigationDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: 'Tagihan',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.build_outlined),
-                selectedIcon: Icon(Icons.build),
-                label: 'Keluhan',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: unreadAnnCount > 0,
-                  label: Text('$unreadAnnCount'),
-                  child: const Icon(Icons.campaign_outlined),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: EstopaColors.border)),
+            ),
+            child: NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (idx) =>
+                  setState(() => _selectedIndex = idx),
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  selectedIcon: Icon(Icons.receipt_long_rounded),
+                  label: 'Tagihan',
                 ),
-                selectedIcon: const Icon(Icons.campaign),
-                label: 'Pengumuman',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Profil & Notif',
-              ),
-            ],
+                const NavigationDestination(
+                  icon: Icon(Icons.error_outline_rounded),
+                  selectedIcon: Icon(Icons.error_rounded),
+                  label: 'Keluhan',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    backgroundColor: EstopaColors.accent,
+                    isLabelVisible: unreadAnnCount > 0,
+                    label: Text('$unreadAnnCount'),
+                    child: const Icon(Icons.notifications_none_rounded),
+                  ),
+                  selectedIcon: const Icon(Icons.notifications_rounded),
+                  label: 'Pengumuman',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: 'Profil',
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -122,7 +146,7 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
   }
 }
 
-// ==================== TAB 1: TAGIHAN, QR 24 JAM & RIWAYAT (FR-01 s.d. FR-09) ====================
+// ==================== TAB 1: TAGIHAN, QR 24 JAM & RIWAYAT (MOCKUP 4) ====================
 class _TenantInvoicesAndPaymentsTab extends StatelessWidget {
   final EstopaStore store;
   final Tenant tenant;
@@ -140,62 +164,119 @@ class _TenantInvoicesAndPaymentsTab extends StatelessWidget {
         store.payments.where((p) => p.tenantId == tenant.id).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       children: [
-        const Text(
-          'Tagihan Sewa Kamar (FR-01 s.d. FR-06)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
         if (myInvoices.isEmpty)
           const Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Belum ada tagihan.'),
+              padding: EdgeInsets.all(18),
+              child: Text(
+                'Belum ada tagihan.',
+                style: TextStyle(color: EstopaColors.muted),
+              ),
             ),
           ),
         for (final inv in myInvoices)
           _TenantInvoiceCard(store: store, invoice: inv),
-        const SizedBox(height: 20),
-        const Text(
-          'Riwayat Pembayaran Saya (FR-09)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        const SizedBox(height: 18),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Riwayat Pembayaran',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: EstopaColors.textPrimary,
+              ),
+            ),
+            Text(
+              '${myPayments.length} transaksi',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: EstopaColors.accent,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (myPayments.isEmpty)
-          const Text('Belum ada riwayat pembayaran.')
+          const Text(
+            'Belum ada riwayat pembayaran.',
+            style: TextStyle(color: EstopaColors.muted),
+          )
         else
           for (final pay in myPayments)
             Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Colors.grey.shade300),
-              ),
-              child: ListTile(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
                 onTap: () => PaymentReceiptDialog.show(context, pay),
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                  child: Icon(Icons.check, size: 18),
-                ),
-                trailing: const Icon(Icons.receipt_outlined, size: 18),
-                title: Text(
-                  '${pay.type} • ${AppFormatters.currency(pay.totalAmount)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                child: Padding(
+                  padding: const EdgeInsets.all(13),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: EstopaColors.surface,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          pay.roomNumber.split(' ').first,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: EstopaColors.accent,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              pay.type,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: EstopaColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${AppFormatters.dateTime(pay.paidAt)} • Ketuk kwitansi',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: EstopaColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            AppFormatters.currency(pay.totalAmount),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: EstopaColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          EstopaStatusBadge.success('Lunas'),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                subtitle: Text(
-                  'Kamar ${pay.roomNumber} • ${AppFormatters.dateTime(pay.paidAt)}\n'
-                  'Sewa: ${AppFormatters.currency(pay.roomCost)} | Air: ${AppFormatters.currency(pay.waterCost)} | Admin: ${AppFormatters.currency(pay.transactionFee)}'
-                  '${pay.lateFee > 0 ? " | Denda: ${AppFormatters.currency(pay.lateFee)}" : ""}\n'
-                  'Ref Gateway: ${pay.gatewayReference}',
-                  style: const TextStyle(fontSize: 11),
-                ),
-                isThreeLine: true,
               ),
             ),
       ],
@@ -203,7 +284,7 @@ class _TenantInvoicesAndPaymentsTab extends StatelessWidget {
   }
 }
 
-class _TenantInvoiceCard extends StatelessWidget {
+class _TenantInvoiceCard extends StatefulWidget {
   final EstopaStore store;
   final Invoice invoice;
 
@@ -211,6 +292,91 @@ class _TenantInvoiceCard extends StatelessWidget {
     required this.store,
     required this.invoice,
   });
+
+  @override
+  State<_TenantInvoiceCard> createState() => _TenantInvoiceCardState();
+}
+
+class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
+  bool _isLoadingDuitku = false;
+  bool _isCheckingDuitku = false;
+  String? _duitkuQrString;
+  String? _duitkuPaymentUrl;
+  String? _duitkuReference;
+  String? _duitkuOrderId;
+
+  EstopaStore get store => widget.store;
+  Invoice get invoice => widget.invoice;
+
+  Future<void> _generateQrWithDuitku() async {
+    store.generateInvoiceQr(invoice.id);
+    if (!mounted) return;
+    setState(() => _isLoadingDuitku = true);
+
+    final tenant = store.currentTenant;
+    final res = await store.createDuitkuPayment(
+      type: 'invoice',
+      invoiceId: invoice.id,
+      roomNumber: invoice.roomNumber,
+      amount: invoice.totalAmount,
+      productDetails:
+          'Tagihan Sewa Kamar ${invoice.roomNumber} (${invoice.selectedMonths} Bulan)',
+      email: tenant?.email ?? 'penghuni@estopakos.id',
+      phone: tenant?.phone ?? '081200000000',
+      customerName: invoice.tenantName,
+      expiryMinutes: CostConstants.invoiceQrValidHours * 60,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isLoadingDuitku = false;
+      if (res != null && res['success'] == true) {
+        _duitkuQrString = (res['qrString'] as String?)?.trim();
+        _duitkuPaymentUrl = (res['paymentUrl'] as String?)?.trim();
+        _duitkuReference = res['reference']?.toString();
+        _duitkuOrderId = res['merchantOrderId']?.toString();
+      }
+    });
+  }
+
+  Future<void> _openDuitkuUrl() async {
+    final urlStr = _duitkuPaymentUrl;
+    if (urlStr == null || urlStr.isEmpty) return;
+    final uri = Uri.tryParse(urlStr);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _checkDuitkuInvoiceStatus() async {
+    final orderId = _duitkuOrderId;
+    if (orderId == null || orderId.isEmpty || _isCheckingDuitku) return;
+    setState(() => _isCheckingDuitku = true);
+    final res = await store.checkDuitkuPaymentStatus(
+      merchantOrderId: orderId,
+      type: 'invoice',
+      invoiceId: invoice.id,
+      roomNumber: invoice.roomNumber,
+    );
+    if (!mounted) return;
+    setState(() => _isCheckingDuitku = false);
+
+    if (res != null && res['isPaid'] == true) {
+      store.payInvoice(invoice.id);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Pembayaran Duitku terkonfirmasi Lunas! Tagihan periode berikutnya terjadwal.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final code = res?['statusCode']?.toString() ?? '-';
+    final msg = res?['statusMessage']?.toString() ?? 'Belum dibayar.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Status Duitku ($code): $msg')),
+    );
+  }
 
   Future<void> _confirmAddLateDay(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -242,190 +408,316 @@ class _TenantInvoiceCard extends StatelessWidget {
     final isPaid = invoice.status == InvoiceStatus.paid;
     final isOverdue = invoice.status == InvoiceStatus.overdue;
 
-    Color statusColor;
     if (isPaid) {
-      statusColor = Colors.green.shade700;
-    } else if (isOverdue) {
-      statusColor = Colors.red.shade700;
-    } else {
-      statusColor = Colors.orange.shade800;
+      return Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.check_circle_rounded,
+                color: EstopaColors.successText,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tagihan #${invoice.id}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: EstopaColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Jatuh tempo ${AppFormatters.date(invoice.dueDate)} • ${AppFormatters.currency(invoice.totalAmount)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: EstopaColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              EstopaStatusBadge.success('Lunas'),
+            ],
+          ),
+        ),
+      );
     }
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: statusColor.withValues(alpha: 0.5), width: 1.4),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    'Tagihan #${invoice.id}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    invoice.statusLabel,
+    return Column(
+      children: [
+        // Hero Mocha Card ala Mockup 4
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isOverdue
+                  ? [const Color(0xFFA04332), EstopaColors.accentDark]
+                  : [EstopaColors.accent, EstopaColors.accentDark],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Tagihan Bulan Ini',
                     style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
+                      color: Colors.white70,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      invoice.statusLabel,
+                      style: TextStyle(
+                        color: isOverdue
+                            ? EstopaColors.dangerText
+                            : EstopaColors.accent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                AppFormatters.currency(invoice.totalAmount),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Jatuh tempo ${AppFormatters.date(invoice.dueDate)}'
+                '${invoice.sentReminders.isNotEmpty ? " • pengingat ${invoice.sentReminders.last}" : ""}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              if (invoice.activeQrCode == null) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: EstopaColors.accent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _generateQrWithDuitku,
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 20),
+                    label: const Text(
+                      'Buat QR Tagihan (Berlaku 24 Jam)',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Jatuh Tempo: ${AppFormatters.date(invoice.dueDate)}',
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-            if (invoice.sentReminders.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Pengingat Terkirim (FR-05): ${invoice.sentReminders.join(", ")}',
-                style: const TextStyle(fontSize: 11, color: Colors.blueGrey),
-              ),
             ],
-            const Divider(height: 20),
+          ),
+        ),
+        const SizedBox(height: 12),
 
-            if (!isPaid) ...[
-              const Text(
-                'Pilih Jumlah Bulan Sewa (FR-01):',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                children: [1, 3, 6, 12].map((m) {
-                  return ChoiceChip(
-                    label: Text('$m Bulan'),
-                    selected: invoice.selectedMonths == m,
-                    onSelected: (_) =>
-                        store.updateInvoiceMonths(invoice.id, m),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-            ],
-
-            // Rincian Rumus FR-02 & FR-04
-            _RowItem(
-              'Harga Kamar (${AppFormatters.currency(invoice.roomPricePerMonth)} × ${invoice.selectedMonths} bln)',
-              AppFormatters.currency(invoice.roomSubtotal),
-            ),
-            _RowItem(
-              'Biaya Air (Rp35.000 × ${invoice.selectedMonths} bln)',
-              AppFormatters.currency(invoice.waterSubtotal),
-            ),
-            _RowItem(
-              'Biaya Transaksi Gateway',
-              AppFormatters.currency(invoice.transactionFee),
-            ),
-            if (invoice.lateFeeSubtotal > 0)
-              _RowItem(
-                'Denda Terlambat (${invoice.lateDays} hari × Rp50.000)',
-                AppFormatters.currency(invoice.lateFeeSubtotal),
-                isHighlight: true,
-              ),
-            const Divider(),
-            _RowItem(
-              'Total Tagihan',
-              AppFormatters.currency(invoice.totalAmount),
-              isBold: true,
-            ),
-
-            if (!isPaid) ...[
-              const SizedBox(height: 12),
-              if (invoice.activeQrCode == null)
+        // Kartu Rincian ala Mockup 4
+        Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => store.generateInvoiceQr(invoice.id),
-                        icon: const Icon(Icons.qr_code_2),
-                        label: const Text('Buat QR Tagihan (Berlaku 24 Jam)'),
+                    const Text(
+                      'Rincian',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: EstopaColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message:
-                          'Simulasi +1 Hari Terlambat (Uji Denda Rp50rb/hr)',
-                      child: OutlinedButton(
-                        onPressed: () => _confirmAddLateDay(context),
-                        child: const Text('+1 Hr Telat'),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
                       ),
+                      onPressed: () => _confirmAddLateDay(context),
+                      child: const Text('+1 Hr Telat'),
                     ),
                   ],
-                )
-              else
-                Column(
-                  children: [
-                    QrisPaymentCard(
-                      title: 'Estopa Kos • Tagihan Kamar ${invoice.roomNumber}',
-                      subtitle:
-                          '${invoice.tenantName} (${invoice.selectedMonths} Bulan)',
-                      qrPayload: invoice.activeQrCode!,
-                      totalAmount: invoice.totalAmount,
-                      expiryLabel:
-                          'Berlaku 24 Jam s.d. ${AppFormatters.dateTime(invoice.qrExpiresAt!)} (FR-03)',
-                      isBookingQr: false,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [1, 3, 6, 12].map((m) {
+                    final selected = invoice.selectedMonths == m;
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: m == 12 ? 0 : 6),
+                        child: GestureDetector(
+                          onTap: () => store.updateInvoiceMonths(invoice.id, m),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? EstopaColors.accent
+                                  : EstopaColors.surface,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '$m bln',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: selected
+                                    ? Colors.white
+                                    : EstopaColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                _RowItem(
+                  'Uang kamar (${invoice.selectedMonths} bulan)',
+                  AppFormatters.currency(invoice.roomSubtotal),
+                ),
+                _RowItem(
+                  'Uang air',
+                  AppFormatters.currency(invoice.waterSubtotal),
+                ),
+                _RowItem(
+                  'Uang admin',
+                  AppFormatters.currency(invoice.transactionFee),
+                ),
+                if (invoice.lateFeeSubtotal > 0)
+                  _RowItem(
+                    'Denda (${invoice.lateDays} hari × Rp50.000)',
+                    AppFormatters.currency(invoice.lateFeeSubtotal),
+                    isHighlight: true,
+                  ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: EstopaColors.warningBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'Terlambat? Denda Rp50.000 per hari ditambahkan saat QR baru dibuat.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: EstopaColors.warningText,
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
+                ),
+
+                if (invoice.activeQrCode != null) ...[
+                  const SizedBox(height: 14),
+                  QrisPaymentCard(
+                    title: 'Estopa Kos • Tagihan Kamar ${invoice.roomNumber}',
+                    subtitle:
+                        '${invoice.tenantName} (${invoice.selectedMonths} Bulan)',
+                    qrPayload: (_duitkuQrString != null &&
+                            _duitkuQrString!.isNotEmpty)
+                        ? _duitkuQrString!
+                        : invoice.activeQrCode!,
+                    totalAmount: invoice.totalAmount,
+                    expiryLabel:
+                        'Berlaku 24 Jam s.d. ${AppFormatters.dateTime(invoice.qrExpiresAt!)}',
+                    isBookingQr: false,
+                    gatewayBadge: _duitkuReference != null
+                        ? 'DUITKU • $_duitkuReference'
+                        : 'DUITKU QRIS',
+                  ),
+                  if (_isLoadingDuitku) ...[
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (_duitkuPaymentUrl != null &&
+                      _duitkuPaymentUrl!.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
                           child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.green.shade700,
-                            ),
-                            onPressed: () {
-                              store.payInvoice(invoice.id);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Pembayaran berhasil! Status otomatis Lunas & tagihan periode berikutnya terjadwal (FR-01, FR-08).',
-                                  ),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.check_circle_outline),
-                            label: const Text(
-                              'Simulasi Bayar Lunas (Webhook)',
-                            ),
+                            onPressed: _openDuitkuUrl,
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Bayar via Duitku'),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: () => _confirmAddLateDay(context),
-                          child: const Text('+1 Hr Telat'),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isCheckingDuitku
+                                ? null
+                                : _checkDuitkuInvoiceStatus,
+                            icon: const Icon(Icons.sync, size: 16),
+                            label: Text(
+                              _isCheckingDuitku ? 'Mengecek...' : 'Cek Status',
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ],
-                ),
-            ],
-          ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: EstopaColors.successText,
+                      ),
+                      onPressed: () {
+                        store.payInvoice(invoice.id);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Pembayaran berhasil! Status otomatis Lunas & tagihan berikutnya terjadwal.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.check_circle_outline, size: 18),
+                      label: const Text('Simulasi Bayar Lunas (Webhook)'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -445,9 +737,14 @@ class _RowItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isHighlight ? Colors.red.shade700 : Colors.black87;
+    final labelColor = isHighlight
+        ? EstopaColors.dangerText
+        : (isBold ? EstopaColors.textPrimary : EstopaColors.muted);
+    final valueColor = isHighlight
+        ? EstopaColors.dangerText
+        : (isBold ? EstopaColors.accent : EstopaColors.textPrimary);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -455,18 +752,18 @@ class _RowItem extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                fontSize: isBold ? 14 : 12,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-                color: color,
+                fontSize: isBold ? 13.5 : 12.5,
+                fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+                color: labelColor,
               ),
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontSize: isBold ? 15 : 12,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-              color: color,
+              fontSize: isBold ? 14.5 : 12.5,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w700,
+              color: valueColor,
             ),
           ),
         ],
@@ -475,7 +772,7 @@ class _RowItem extends StatelessWidget {
   }
 }
 
-// ==================== TAB 2: LAPORAN KELUHAN (FR-23 s.d. FR-25) ====================
+// ==================== TAB 2: LAPORAN KELUHAN ====================
 class _TenantComplaintsTab extends StatefulWidget {
   final EstopaStore store;
   final Tenant tenant;
@@ -526,9 +823,7 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
     _descCtrl.clear();
     setState(() => _photoName = null);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Keluhan berhasil dikirim ke Admin Estopa Kos (FR-23).'),
-      ),
+      const SnackBar(content: Text('Keluhan berhasil dikirim ke Admin.')),
     );
   }
 
@@ -539,29 +834,27 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
         .toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       children: [
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Buat Laporan Keluhan Baru (FR-23)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  'Buat Laporan Keluhan',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: EstopaColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedCategory,
                   decoration: const InputDecoration(
                     labelText: 'Kategori Keluhan',
-                    border: OutlineInputBorder(),
                   ),
                   items: _categories
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -577,10 +870,9 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
                   decoration: const InputDecoration(
                     labelText: 'Deskripsi Kerusakan / Keluhan',
                     hintText: 'Contoh: Lampu kamar mandi putus atau kran bocor...',
-                    border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -597,13 +889,13 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
                       icon: const Icon(Icons.camera_alt_outlined, size: 16),
                       label: Text(
                         _photoName == null
-                            ? 'Lampirkan Foto (Opsional)'
+                            ? 'Lampirkan Foto'
                             : _photoName!,
                       ),
                     ),
                     FilledButton.icon(
                       onPressed: _submitComplaint,
-                      icon: const Icon(Icons.send, size: 16),
+                      icon: const Icon(Icons.send_rounded, size: 16),
                       label: const Text('Kirim Keluhan'),
                     ),
                   ],
@@ -614,69 +906,91 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
         ),
         const SizedBox(height: 20),
         const Text(
-          'Status Keluhan Saya (FR-25)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          'Status Keluhan Saya',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15.5,
+            color: EstopaColors.textPrimary,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (myComplaints.isEmpty)
-          const Text('Belum ada laporan keluhan.')
+          const Text(
+            'Belum ada laporan keluhan.',
+            style: TextStyle(color: EstopaColors.muted),
+          )
         else
           for (final cmp in myComplaints)
             Card(
               margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                title: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        cmp.category,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Chip(
-                      label: Text(
-                        cmp.statusLabel,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
-                ),
-                subtitle: Column(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 4),
-                    Text(cmp.description),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            cmp.category,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: EstopaColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        cmp.status == ComplaintStatus.resolved
+                            ? EstopaStatusBadge.success(cmp.statusLabel)
+                            : (cmp.status == ComplaintStatus.inProgress
+                                ? EstopaStatusBadge.warning(cmp.statusLabel)
+                                : EstopaStatusBadge.danger(cmp.statusLabel)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      cmp.description,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: EstopaColors.textPrimary,
+                      ),
+                    ),
                     if (cmp.attachmentName != null)
-                      Text(
-                        'Lampiran: ${cmp.attachmentName}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.blueGrey,
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Lampiran: ${cmp.attachmentName}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: EstopaColors.muted,
+                          ),
                         ),
                       ),
                     if (cmp.adminNote != null) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.all(8),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
+                          color: EstopaColors.surface,
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           'Tanggapan Admin: ${cmp.adminNote}',
-                          style: const TextStyle(fontSize: 12),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: EstopaColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       AppFormatters.dateTime(cmp.createdAt),
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Colors.black54,
+                        color: EstopaColors.muted,
                       ),
                     ),
                   ],
@@ -688,7 +1002,7 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
   }
 }
 
-// ==================== TAB 3: PENGUMUMAN & STATUS DIBACA (FR-26 s.d. FR-28) ====================
+// ==================== TAB 3: PENGUMUMAN ====================
 class _TenantAnnouncementsTab extends StatelessWidget {
   final EstopaStore store;
   final Tenant tenant;
@@ -703,7 +1017,7 @@ class _TenantAnnouncementsTab extends StatelessWidget {
     final list = store.announcements;
 
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       itemCount: list.length,
       itemBuilder: (context, index) {
         final ann = list[index];
@@ -711,11 +1025,10 @@ class _TenantAnnouncementsTab extends StatelessWidget {
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
-          elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             side: BorderSide(
-              color: isRead ? Colors.grey.shade300 : Colors.blue.shade400,
+              color: isRead ? EstopaColors.border : EstopaColors.accent,
               width: isRead ? 1 : 1.5,
             ),
           ),
@@ -727,60 +1040,56 @@ class _TenantAnnouncementsTab extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      isRead ? Icons.drafts_outlined : Icons.mark_email_unread,
+                      isRead
+                          ? Icons.drafts_outlined
+                          : Icons.notifications_active_rounded,
                       size: 18,
-                      color: isRead ? Colors.grey : Colors.blue.shade700,
+                      color:
+                          isRead ? EstopaColors.muted : EstopaColors.accent,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         ann.title,
                         style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                          color: EstopaColors.textPrimary,
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isRead
-                            ? Colors.green.shade50
-                            : Colors.amber.shade100,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        isRead ? 'Sudah Dibaca' : 'Belum Dibaca',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isRead
-                              ? Colors.green.shade800
-                              : Colors.orange.shade900,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(width: 6),
+                    isRead
+                        ? EstopaStatusBadge.success('Dibaca')
+                        : EstopaStatusBadge.warning('Baru'),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
                   AppFormatters.dateTime(ann.createdAt),
-                  style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: EstopaColors.muted,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                Text(ann.content),
+                Text(
+                  ann.content,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: EstopaColors.textPrimary,
+                    height: 1.4,
+                  ),
+                ),
                 if (!isRead) ...[
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: FilledButton.tonalIcon(
+                    child: FilledButton.icon(
                       onPressed: () =>
                           store.markAnnouncementRead(ann.id, tenant.id),
-                      icon: const Icon(Icons.done_all, size: 16),
-                      label: const Text('Tandai Sudah Dibaca (FR-28)'),
+                      icon: const Icon(Icons.done_all_rounded, size: 16),
+                      label: const Text('Tandai Sudah Dibaca'),
                     ),
                   ),
                 ],
@@ -793,7 +1102,7 @@ class _TenantAnnouncementsTab extends StatelessWidget {
   }
 }
 
-// ==================== TAB 4: PROFIL READ-ONLY & NOTIFIKASI (FR-19, NFR-03) ====================
+// ==================== TAB 4: PROFIL & NOTIFIKASI ====================
 class _TenantProfileAndNotifTab extends StatelessWidget {
   final EstopaStore store;
   final Tenant tenant;
@@ -810,14 +1119,9 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
         .toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       children: [
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -825,23 +1129,28 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
               children: [
                 const Row(
                   children: [
-                    Icon(Icons.shield_outlined, size: 18),
+                    Icon(
+                      Icons.shield_outlined,
+                      size: 18,
+                      color: EstopaColors.accent,
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Biodata Penghuni (Read-Only - FR-19)',
+                        'Biodata Penghuni',
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
                           fontSize: 15,
+                          color: EstopaColors.textPrimary,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 const Text(
-                  'Sesuai FR-19 & NFR-03, perubahan biodata atau reset password hanya dapat dilakukan melalui Admin Estopa Kos.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  'Perubahan biodata atau reset sandi dilakukan melalui Admin Estopa Kos.',
+                  style: TextStyle(fontSize: 12, color: EstopaColors.muted),
                 ),
                 const Divider(height: 20),
                 _RowItem('Nama Lengkap', tenant.fullName),
@@ -850,11 +1159,11 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
                 _RowItem('Email', tenant.email),
                 _RowItem('Alamat Asal', tenant.originAddress),
                 _RowItem(
-                  'Kontak Orang Tua',
+                  'Orang Tua',
                   '${tenant.parentName} (${tenant.parentPhone})',
                 ),
                 _RowItem(
-                  'Masa Sewa Aktif s.d.',
+                  'Masa Sewa s.d.',
                   AppFormatters.date(tenant.leaseEndDate),
                   isBold: true,
                 ),
@@ -862,30 +1171,53 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         const Text(
-          'Kotak Masuk Notifikasi Sistem & Email',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          'Kotak Masuk Notifikasi',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15.5,
+            color: EstopaColors.textPrimary,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (myNotifs.isEmpty)
-          const Text('Belum ada notifikasi.')
+          const Text(
+            'Belum ada notifikasi masuk.',
+            style: TextStyle(color: EstopaColors.muted),
+          )
         else
           for (final n in myNotifs)
             Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: EstopaColors.surface,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_none_rounded,
+                    color: EstopaColors.accent,
+                    size: 19,
+                  ),
+                ),
                 title: Text(
                   n.title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: EstopaColors.textPrimary,
                   ),
                 ),
                 subtitle: Text(
-                  '${n.message}\n[${n.channel} • ${AppFormatters.dateTime(n.createdAt)}]',
-                  style: const TextStyle(fontSize: 12),
+                  '${n.message}\n${AppFormatters.dateTime(n.createdAt)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: EstopaColors.muted,
+                  ),
                 ),
                 isThreeLine: true,
               ),

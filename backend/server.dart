@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:postgres/postgres.dart';
 import 'db.dart';
+import 'duitku_service.dart';
 import 'email_service.dart';
 
 /// Server Backend REST API PostgreSQL + Webhook Payment Gateway + Cron Scheduler
@@ -10,8 +11,9 @@ import 'email_service.dart';
 void main() async {
   final dbConfig = EstopaDbConfig.fromEnv();
   final emailService = EstopaEmailService.fromEnv();
+  final duitkuService = DuitkuService.fromEnv();
   stdout.writeln(
-    '[BOOT] Menghubungkan ke PostgreSQL ${dbConfig.host}:${dbConfig.port}/${dbConfig.database} (user: ${dbConfig.username})...',
+    '[BOOT] Menghubungkan ke PostgreSQL ${dbConfig.host}:${dbConfig.port}/${dbConfig.database} (user: ${dbConfig.username}, ssl: ${dbConfig.useSsl})...',
   );
 
   late final EstopaDatabase db;
@@ -38,6 +40,9 @@ void main() async {
   stdout.writeln(' Email Admin: ${emailService.smtpUser}');
   stdout.writeln(
     ' SMTP Status: ${emailService.isSmtpConfigured ? "SIAP KIRIM EMAIL OTOMATIS" : "BELUM DIATUR"}',
+  );
+  stdout.writeln(
+    ' Duitku PG  : ${duitkuService.isConfigured ? "${duitkuService.environment.toUpperCase()} (${duitkuService.merchantCode}) - SIAP" : "BELUM DIATUR"}',
   );
   stdout.writeln('===========================================================');
 
@@ -77,7 +82,16 @@ void main() async {
     final method = req.method;
 
     try {
-      if (method == 'GET' && path == '/api/health') {
+      if (method == 'GET' && (path == '/' || path == '/api')) {
+        req.response.write(
+          jsonEncode({
+            'service': 'estopa-kos-api',
+            'status': 'ok',
+            'health': '/api/health',
+            'bootstrap': '/api/bootstrap',
+          }),
+        );
+      } else if (method == 'GET' && path == '/api/health') {
         final countRes = await db.conn.execute('SELECT COUNT(*) FROM kamar');
         req.response.write(
           jsonEncode({
@@ -255,6 +269,39 @@ void main() async {
           },
         );
         req.response.write(jsonEncode({'status': 'marked_read'}));
+      } else if (method == 'GET' && path == '/api/payment/duitku/config') {
+        req.response.write(
+          jsonEncode({
+            'configured': duitkuService.isConfigured,
+            'environment': duitkuService.environment,
+            'merchantCode': duitkuService.merchantCode,
+          }),
+        );
+      } else if (method == 'POST' && path == '/api/payment/duitku/inquiry') {
+        final body = await _readJson(req);
+        final res = await _createDuitkuInquiry(db.conn, duitkuService, body);
+        req.response.write(jsonEncode(res));
+      } else if (method == 'POST' && path == '/api/payment/duitku/status') {
+        final body = await _readJson(req);
+        final res = await _checkAndSettleDuitkuStatus(
+          db.conn,
+          duitkuService,
+          emailService,
+          body,
+        );
+        req.response.write(jsonEncode(res));
+      } else if (method == 'POST' && path == '/api/payment/duitku/callback') {
+        final body = await _readFormOrJson(req);
+        final res = await _handleDuitkuCallback(
+          db.conn,
+          duitkuService,
+          emailService,
+          body,
+        );
+        if (res['ok'] != true) {
+          req.response.statusCode = HttpStatus.badRequest;
+        }
+        req.response.write(jsonEncode(res));
       } else {
         req.response.statusCode = HttpStatus.notFound;
         req.response.write(
@@ -635,7 +682,7 @@ Future<Map<String, dynamic>> _createBookingHold(
 
     final expiresAt = DateTime.parse(body['expiresAt'] as String).toUtc();
     final months = (body['months'] as int?) ?? 1;
-    final total = (price * months) + (35000 * months) + 4000;
+    final total = price == 1 ? 1 : (price * months) + (35000 * months) + 4000;
     final holdUuid = EstopaDatabase.ensureUuid(body['id'] as String);
     final akunUuid = EstopaDatabase.ensureUuid('AKUN-HOLD-${body['id']}');
     final penghuniUuid = EstopaDatabase.ensureUuid('PG-HOLD-${body['id']}');
@@ -831,9 +878,10 @@ Future<Map<String, dynamic>> _completeBookingPayment(
     final today = _dateOnly(now);
     final months = h['durasi_bulan'] as int;
     final price = h['harga_per_bulan'] as int;
-    final roomCost = price * months;
-    final waterCost = 35000 * months;
-    const txFee = 4000;
+    final isTestRp1 = price == 1;
+    final roomCost = isTestRp1 ? 1 : price * months;
+    final waterCost = isTestRp1 ? 0 : 35000 * months;
+    final txFee = isTestRp1 ? 0 : 4000;
     final total = roomCost + waterCost + txFee;
     final leaseEnd = _dateOnly(now.add(Duration(days: 30 * months)));
     final nextEnd = _dateOnly(leaseEnd.add(const Duration(days: 30)));
@@ -913,7 +961,7 @@ Future<Map<String, dynamic>> _completeBookingPayment(
         ) VALUES (
           @id::uuid, @pid::uuid, @name, @rnum,
           1, @mulai, @selesai, @tempo,
-          @bKamar, 35000, 4000, 0, 0,
+          @bKamar, @bAir, @bAdmin, 0, 0,
           @totalTagihan, 'belum_dibayar'
         )
         ON CONFLICT (penghuni_id, periode_mulai) DO NOTHING
@@ -929,7 +977,9 @@ Future<Map<String, dynamic>> _completeBookingPayment(
         'selesai': nextEnd,
         'tempo': leaseEnd,
         'bKamar': price,
-        'totalTagihan': price + 35000 + 4000,
+        'bAir': isTestRp1 ? 0 : 35000,
+        'bAdmin': isTestRp1 ? 0 : 4000,
+        'totalTagihan': isTestRp1 ? 1 : price + 35000 + 4000,
       },
     );
 
@@ -1774,4 +1824,274 @@ Future<void> _createAnnouncement(
       );
     }
   });
+}
+
+Future<Map<String, dynamic>> _readFormOrJson(HttpRequest req) async {
+  final raw = await utf8.decoder.bind(req).join();
+  if (raw.trim().isEmpty) return {};
+  final contentType = req.headers.contentType?.mimeType ?? '';
+  if (contentType.contains('application/x-www-form-urlencoded') ||
+      !raw.trimLeft().startsWith('{')) {
+    return Map<String, dynamic>.from(Uri.splitQueryString(raw));
+  }
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, dynamic> ? decoded : {};
+}
+
+Future<Map<String, dynamic>> _createDuitkuInquiry(
+  Connection conn,
+  DuitkuService duitku,
+  Map<String, dynamic> body,
+) async {
+  final type = (body['type'] as String?) ?? 'booking';
+  final holdId = body['holdId'] as String?;
+  final invoiceId = body['invoiceId'] as String?;
+  final roomNumber = (body['roomNumber'] as String?) ?? '-';
+  final amount = (body['amount'] as num?)?.toInt() ?? 0;
+  final productDetails =
+      (body['productDetails'] as String?) ?? 'Pembayaran Estopa Kos Kamar $roomNumber';
+  final email = (body['email'] as String?) ?? 'penghuni@estopakos.id';
+  final phone = (body['phone'] as String?) ?? '081200000000';
+  final customerName = (body['customerName'] as String?) ?? 'Penghuni Estopa Kos';
+  final preferredMethod = (body['paymentMethod'] as String?) ?? 'SP';
+  final expiryMinutes =
+      (body['expiryMinutes'] as num?)?.toInt() ?? (type == 'booking' ? 20 : 1440);
+
+  if (amount <= 0) {
+    return {
+      'success': false,
+      'statusCode': 'INVALID_AMOUNT',
+      'statusMessage': 'Nominal pembayaran harus lebih dari 0.',
+    };
+  }
+
+  final prefix = type == 'booking' ? 'ESB' : 'ESI';
+  final merchantOrderId = '$prefix-${DateTime.now().millisecondsSinceEpoch}';
+
+  var result = await duitku.createTransaction(
+    merchantOrderId: merchantOrderId,
+    paymentAmount: amount,
+    productDetails: productDetails,
+    email: email,
+    phoneNumber: phone,
+    customerName: customerName,
+    paymentMethod: preferredMethod,
+    expiryPeriodMinutes: expiryMinutes,
+  );
+
+  // Jika metode QRIS pertama belum aktif di Sandbox, coba kanal QRIS alternatif (NQ -> SP)
+  if (!result.success && (preferredMethod == 'SP' || preferredMethod == 'NQ')) {
+    final fallbackMethod = preferredMethod == 'SP' ? 'NQ' : 'SP';
+    final retryOrderId = '$prefix-${DateTime.now().millisecondsSinceEpoch + 1}';
+    final retryRes = await duitku.createTransaction(
+      merchantOrderId: retryOrderId,
+      paymentAmount: amount,
+      productDetails: productDetails,
+      email: email,
+      phoneNumber: phone,
+      customerName: customerName,
+      paymentMethod: fallbackMethod,
+      expiryPeriodMinutes: expiryMinutes,
+    );
+    if (retryRes.success) {
+      result = retryRes;
+    }
+  }
+
+  if (result.success) {
+    final storedQr = (result.qrString != null && result.qrString!.isNotEmpty)
+        ? result.qrString!
+        : (result.paymentUrl ?? 'DUITKU-${result.merchantOrderId}');
+    try {
+      if (type == 'booking' && holdId != null && holdId.isNotEmpty) {
+        final holdUuid = EstopaDatabase.ensureUuid(holdId);
+        await conn.execute(
+          Sql.named('''
+            UPDATE pembayaran
+            SET id_order_gateway = @ord, qr_code_url = @qr
+            WHERE pemesanan_id = @pmid::uuid AND status = 'menunggu'
+          '''),
+          parameters: {
+            'ord': result.merchantOrderId,
+            'qr': storedQr,
+            'pmid': holdUuid,
+          },
+        );
+      } else if (type == 'invoice' && invoiceId != null && invoiceId.isNotEmpty) {
+        await conn.runTx((s) async {
+          final inv = await _findOpenInvoiceForAction(
+            s,
+            invoiceId,
+            roomNumber: roomNumber,
+          );
+          if (inv != null) {
+            final invUuid = inv['id'].toString();
+            await s.execute(
+              Sql.named('''
+                UPDATE pembayaran
+                SET id_order_gateway = @ord, qr_code_url = @qr
+                WHERE tagihan_id = @tid::uuid AND status = 'menunggu'
+              '''),
+              parameters: {
+                'ord': result.merchantOrderId,
+                'qr': storedQr,
+                'tid': invUuid,
+              },
+            );
+          }
+        });
+      }
+    } catch (e) {
+      stderr.writeln('[DUITKU DB UPDATE WARN] $e');
+    }
+  }
+
+  return {
+    ...result.toJson(),
+    'environment': duitku.environment,
+    'merchantCode': duitku.merchantCode,
+  };
+}
+
+Future<Map<String, dynamic>> _checkAndSettleDuitkuStatus(
+  Connection conn,
+  DuitkuService duitku,
+  EstopaEmailService emailService,
+  Map<String, dynamic> body,
+) async {
+  final merchantOrderId = (body['merchantOrderId'] as String?)?.trim() ?? '';
+  if (merchantOrderId.isEmpty) {
+    return {
+      'success': false,
+      'statusCode': 'MISSING_ORDER_ID',
+      'statusMessage': 'merchantOrderId wajib diisi.',
+      'isPaid': false,
+      'settled': false,
+    };
+  }
+
+  final status = await duitku.checkTransactionStatus(
+    merchantOrderId: merchantOrderId,
+  );
+  bool settled = false;
+
+  if (status.isPaid) {
+    final type = (body['type'] as String?) ?? '';
+    final holdId = body['holdId'] as String?;
+    final invoiceId = body['invoiceId'] as String?;
+    final roomNumber = body['roomNumber'] as String?;
+    final plainPassword = body['plainPassword'] as String?;
+
+    if (type == 'booking' && holdId != null && holdId.isNotEmpty) {
+      await _completeBookingPayment(
+        conn,
+        emailService,
+        holdId,
+        plainPassword: plainPassword,
+      );
+      settled = true;
+    } else if (type == 'invoice' && invoiceId != null && invoiceId.isNotEmpty) {
+      await _payInvoice(conn, invoiceId, roomNumber: roomNumber);
+      settled = true;
+    } else {
+      settled = await _settleByGatewayOrderId(
+        conn,
+        emailService,
+        merchantOrderId,
+        plainPassword: plainPassword,
+      );
+    }
+  }
+
+  return {
+    ...status.toJson(),
+    'settled': settled,
+  };
+}
+
+Future<bool> _settleByGatewayOrderId(
+  Connection conn,
+  EstopaEmailService emailService,
+  String merchantOrderId, {
+  String? plainPassword,
+}) async {
+  final res = await conn.execute(
+    Sql.named('''
+      SELECT pemesanan_id, tagihan_id, nomor_kamar_snapshot
+      FROM pembayaran
+      WHERE id_order_gateway = @ord
+      LIMIT 1
+    '''),
+    parameters: {'ord': merchantOrderId},
+  );
+  if (res.isEmpty) return false;
+  final row = res.first.toColumnMap();
+  final pmid = row['pemesanan_id']?.toString();
+  final tid = row['tagihan_id']?.toString();
+  final rnum = row['nomor_kamar_snapshot']?.toString();
+
+  if (pmid != null && pmid.isNotEmpty) {
+    await _completeBookingPayment(
+      conn,
+      emailService,
+      pmid,
+      plainPassword: plainPassword,
+    );
+    return true;
+  }
+  if (tid != null && tid.isNotEmpty) {
+    await _payInvoice(conn, tid, roomNumber: rnum);
+    return true;
+  }
+  return false;
+}
+
+Future<Map<String, dynamic>> _handleDuitkuCallback(
+  Connection conn,
+  DuitkuService duitku,
+  EstopaEmailService emailService,
+  Map<String, dynamic> body,
+) async {
+  final merchantCode = (body['merchantCode'] ?? '').toString();
+  final amount = (body['amount'] ?? '').toString();
+  final merchantOrderId = (body['merchantOrderId'] ?? '').toString();
+  final resultCode = (body['resultCode'] ?? '').toString();
+  final signature = (body['signature'] ?? '').toString();
+
+  if (merchantOrderId.isEmpty || signature.isEmpty) {
+    return {'ok': false, 'error': 'Payload callback Duitku tidak lengkap.'};
+  }
+
+  final validSig = duitku.verifyCallbackSignature(
+    merchantCode: merchantCode,
+    amount: amount,
+    merchantOrderId: merchantOrderId,
+    signature: signature,
+  );
+  if (!validSig) {
+    stderr.writeln(
+      '[DUITKU CALLBACK] Signature tidak valid untuk order $merchantOrderId',
+    );
+    return {'ok': false, 'error': 'Invalid Duitku signature'};
+  }
+
+  stdout.writeln(
+    '[DUITKU CALLBACK] Order=$merchantOrderId ResultCode=$resultCode Amount=$amount',
+  );
+
+  bool settled = false;
+  if (resultCode == '00') {
+    settled = await _settleByGatewayOrderId(
+      conn,
+      emailService,
+      merchantOrderId,
+    );
+  }
+
+  return {
+    'ok': true,
+    'merchantOrderId': merchantOrderId,
+    'resultCode': resultCode,
+    'settled': settled,
+  };
 }

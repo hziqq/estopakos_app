@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import 'booking_flow_screen.dart';
 import 'login_screen.dart';
@@ -15,10 +16,10 @@ class PublicHomeScreen extends StatefulWidget {
 }
 
 class _PublicHomeScreenState extends State<PublicHomeScreen> {
-  int? _selectedFloor;
-  RoomGender? _selectedGender;
+  int? _selectedFloor; // null = Semua lantai (1-4)
+  RoomGender? _selectedGender; // null = Semua (Putra & Putri)
   bool _onlyAvailable = true;
-  bool _isFloorMapMode = false;
+  bool _isFloorMapMode = false; // Toggle Daftar vs Denah Visual 4 Lantai
   String _searchQuery = '';
   bool _sortCheapestFirst = true;
 
@@ -40,8 +41,8 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
                 color: widget.store.isBackendConnected
-                    ? Colors.green.shade700
-                    : Colors.orange.shade800,
+                    ? EstopaColors.successText
+                    : EstopaColors.warningText,
               ),
             ),
             const SizedBox(height: 10),
@@ -49,14 +50,13 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
               controller: urlCtrl,
               decoration: const InputDecoration(
                 labelText: 'URL API Backend',
-                hintText: 'http://10.0.2.2:8080/api',
-                border: OutlineInputBorder(),
+                hintText: 'https://estopa-kos-api.onrender.com/api',
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             const Text(
-              'Otomatis (USB/Wireless ADB): http://127.0.0.1:8080/api\nHP Fisik (Wi-Fi): http://192.168.1.32:8080/api\nAndroid Emulator: http://10.0.2.2:8080/api',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
+              'Online (Render/Cloud): https://<nama-app>.onrender.com/api\nLokal ADB: http://127.0.0.1:8080/api\nHP Fisik (Wi-Fi): http://192.168.1.8:8080/api',
+              style: TextStyle(fontSize: 11, color: EstopaColors.muted),
             ),
           ],
         ),
@@ -104,8 +104,8 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
           if (_searchQuery.trim().isNotEmpty) {
             final q = _searchQuery.trim().toLowerCase();
             final matchNumber = r.number.toLowerCase().contains(q);
-            final matchFac = r.facilities
-                .any((f) => f.toLowerCase().contains(q));
+            final matchFac =
+                r.facilities.any((f) => f.toLowerCase().contains(q));
             if (!matchNumber && !matchFac) return false;
           }
           return true;
@@ -122,362 +122,433 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
             .toList();
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Estopa Kos',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                ),
-                Text(
-                  'Jl. Sei Padang, Medan Baru • 39 Kamar (4 Lantai)',
-                  style: TextStyle(fontSize: 11),
-                ),
-              ],
-            ),
-            actions: [
-              IconButton(
-                tooltip: widget.store.isBackendConnected
-                    ? 'PostgreSQL Terhubung'
-                    : 'Pengaturan Server PostgreSQL',
-                onPressed: _showDbConfigDialog,
-                icon: Icon(
-                  widget.store.isBackendConnected
-                      ? Icons.cloud_done
-                      : Icons.cloud_off_outlined,
-                  color: widget.store.isBackendConnected
-                      ? Colors.green.shade700
-                      : Colors.grey.shade600,
-                ),
-              ),
-              IconButton(
-                tooltip: _isFloorMapMode ? 'Tampilan Daftar' : 'Denah 4 Lantai',
-                onPressed: () =>
-                    setState(() => _isFloorMapMode = !_isFloorMapMode),
-                icon: Icon(
-                  _isFloorMapMode ? Icons.view_list : Icons.grid_view_rounded,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: FilledButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => LoginScreen(store: widget.store),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.login, size: 18),
-                  label: const Text('Masuk'),
-                ),
-              ),
-            ],
-          ),
-          body: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Theme.of(context).colorScheme.primary,
-                      Theme.of(context).colorScheme.tertiary,
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+          backgroundColor: EstopaColors.background,
+          body: SafeArea(
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '$availableCount dari ${allRooms.length} Kamar Kosong',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
+                        // Header hangat ala mockup Cream Mocha
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Estopa Kos',
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      color: EstopaColors.textPrimary,
+                                      letterSpacing: -0.4,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Sei Padang, Medan Baru',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: EstopaColors.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: widget.store.isBackendConnected
+                                  ? 'PostgreSQL Terhubung'
+                                  : 'Pengaturan Server PostgreSQL',
+                              onPressed: _showDbConfigDialog,
+                              style: IconButton.styleFrom(
+                                backgroundColor: EstopaColors.surface,
+                              ),
+                              icon: Icon(
+                                widget.store.isBackendConnected
+                                    ? Icons.cloud_done_rounded
+                                    : Icons.cloud_off_rounded,
+                                size: 19,
+                                color: widget.store.isBackendConnected
+                                    ? EstopaColors.successText
+                                    : EstopaColors.muted,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: EstopaColors.accent,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 11,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                              ),
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        LoginScreen(store: widget.store),
+                                  ),
+                                );
+                              },
+                              child: const Text(
+                                'Masuk',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Search Bar Pill (Surface #E9DCCB)
+                        if (!_isFloorMapMode) ...[
+                          TextField(
+                            onChanged: (v) => setState(() => _searchQuery = v),
+                            decoration: InputDecoration(
+                              hintText: 'Cari nomor kamar atau fasilitas...',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                                color: EstopaColors.muted,
+                              ),
+                              filled: true,
+                              fillColor: EstopaColors.surface,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: BorderSide.none,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: BorderSide.none,
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: const BorderSide(
+                                  color: EstopaColors.accent,
+                                  width: 1.4,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Expanded(
+                          const SizedBox(height: 12),
+                        ],
+
+                        // Filter Pill Bar (Kosong, Semua, Termurah, Denah, Putri/Putra, Lantai)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(
-                                Icons.verified_user_outlined,
-                                color: Colors.white,
-                                size: 16,
+                              EstopaFilterPill(
+                                label: 'Kosong',
+                                selected: !_isFloorMapMode && _onlyAvailable,
+                                onTap: () => setState(() {
+                                  _isFloorMapMode = false;
+                                  _onlyAvailable = true;
+                                }),
                               ),
-                              SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  'Pesan Tanpa Login',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
+                              const SizedBox(width: 8),
+                              EstopaFilterPill(
+                                label: 'Semua',
+                                selected: !_isFloorMapMode && !_onlyAvailable,
+                                onTap: () => setState(() {
+                                  _isFloorMapMode = false;
+                                  _onlyAvailable = false;
+                                }),
+                              ),
+                              const SizedBox(width: 8),
+                              EstopaFilterPill(
+                                label: _sortCheapestFirst
+                                    ? 'Termurah'
+                                    : 'Tertinggi',
+                                selected: false,
+                                icon: Icons.swap_vert_rounded,
+                                onTap: () => setState(
+                                  () =>
+                                      _sortCheapestFirst = !_sortCheapestFirst,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              EstopaFilterPill(
+                                label: 'Denah',
+                                selected: _isFloorMapMode,
+                                icon: Icons.grid_view_rounded,
+                                onTap: () => setState(
+                                  () => _isFloorMapMode = !_isFloorMapMode,
+                                ),
+                              ),
+                              if (!_isFloorMapMode) ...[
+                                const SizedBox(width: 8),
+                                EstopaFilterPill(
+                                  label: 'Putri',
+                                  selected: _selectedGender == RoomGender.putri,
+                                  onTap: () => setState(
+                                    () => _selectedGender =
+                                        _selectedGender == RoomGender.putri
+                                            ? null
+                                            : RoomGender.putri,
                                   ),
+                                ),
+                                const SizedBox(width: 8),
+                                EstopaFilterPill(
+                                  label: 'Putra',
+                                  selected: _selectedGender == RoomGender.putra,
+                                  onTap: () => setState(
+                                    () => _selectedGender =
+                                        _selectedGender == RoomGender.putra
+                                            ? null
+                                            : RoomGender.putra,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                for (int floor = 1; floor <= 4; floor++) ...[
+                                  EstopaFilterPill(
+                                    label: 'Lt. $floor',
+                                    selected: _selectedFloor == floor,
+                                    onTap: () => setState(
+                                      () => _selectedFloor =
+                                          _selectedFloor == floor
+                                              ? null
+                                              : floor,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Banner Ringkasan Kos hangat (Mocha #A8643A)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [
+                                EstopaColors.accent,
+                                EstopaColors.accentDark,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.2,
+                                      ),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      '$availableCount dari ${allRooms.length} Kamar Kosong',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  const Text(
+                                    'Pesan Tanpa Login',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Cek Kamar Kosong & Pesan Langsung via QRIS',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Air Rp35.000/bln • Admin QRIS Rp4.000 • Akun aktif otomatis',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11.5,
                                 ),
                               ),
                             ],
                           ),
                         ),
+
+                        // Pintasan pemesanan ditahan 20 menit
+                        if (activeHolds.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Material(
+                            color: EstopaColors.warningBg,
+                            borderRadius: BorderRadius.circular(16),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => BookingQrPaymentScreen(
+                                      store: widget.store,
+                                      hold: activeHolds.first,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.qr_code_scanner_rounded,
+                                      color: EstopaColors.accent,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        'Pemesanan Kamar ${activeHolds.first.roomNumber} menunggu pembayaran (20m). Ketuk buka QR.',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: EstopaColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: EstopaColors.accent,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        if (!_isFloorMapMode) ...[
+                          const SizedBox(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _onlyAvailable
+                                    ? 'Kamar Tersedia (${filteredRooms.length})'
+                                    : 'Semua Kamar (${filteredRooms.length})',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: EstopaColors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Urut: ${_sortCheapestFirst ? "Termurah" : "Tertinggi"}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: EstopaColors.accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Cek Kamar Kosong & Pesan Langsung via QRIS',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Biaya Air Rp35.000/bln • Biaya Transaksi QRIS Rp4.000 • Akun Penghuni Otomatis Aktif Setelah Bayar',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Jika ada pemesanan yang sedang ditahan 20 menit, tampilkan pintasan kembali ke QR
-              if (activeHolds.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
                   ),
-                  child: Material(
-                    color: Colors.amber.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
+                ),
+
+                // Daftar Kamar atau Denah Visual 4 Lantai
+                if (_isFloorMapMode)
+                  SliverToBoxAdapter(
+                    child: _FloorMapVisualView(
+                      rooms: allRooms,
+                      onSelectRoom: (room) {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => BookingQrPaymentScreen(
+                            builder: (_) => RoomDetailAndBookingScreen(
                               store: widget.store,
-                              hold: activeHolds.first,
+                              room: room,
                             ),
                           ),
                         );
                       },
+                    ),
+                  )
+                else if (filteredRooms.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Tidak ada kamar yang sesuai dengan filter.',
+                          style: TextStyle(color: EstopaColors.muted),
                         ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.qr_code_scanner,
-                              color: Colors.deepOrange,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Pemesanan Kamar ${activeHolds.first.roomNumber} sedang menunggu pembayaran (Ditahan 20 menit). Ketuk untuk buka QR.',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                    sliver: SliverList.builder(
+                      itemCount: filteredRooms.length,
+                      itemBuilder: (context, index) {
+                        final room = filteredRooms[index];
+                        return _RoomCard(
+                          room: room,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RoomDetailAndBookingScreen(
+                                  store: widget.store,
+                                  room: room,
                                 ),
                               ),
-                            ),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
-                      ),
+                            );
+                          },
+                        );
+                      },
                     ),
                   ),
-                ),
-
-              // Pencarian Kamar & Urutan Harga (NFR-01 Usability)
-              if (!_isFloorMapMode)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          onChanged: (v) => setState(() => _searchQuery = v),
-                          decoration: const InputDecoration(
-                            hintText:
-                                'Cari nomor kamar atau fasilitas (mis. AC, 103)...',
-                            prefixIcon: Icon(Icons.search, size: 18),
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: const Icon(Icons.sort, size: 16),
-                        label: Text(
-                          _sortCheapestFirst ? 'Termurah' : 'Tertinggi',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        onPressed: () => setState(
-                          () => _sortCheapestFirst = !_sortCheapestFirst,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Filter Bar (Lantai, Jenis Putra/Putri, Status, Mode Denah)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    FilterChip(
-                      avatar: Icon(
-                        _isFloorMapMode
-                            ? Icons.grid_view_rounded
-                            : Icons.view_list,
-                        size: 16,
-                      ),
-                      label: Text(
-                        _isFloorMapMode ? 'Denah 4 Lantai' : 'Mode Denah',
-                      ),
-                      selected: _isFloorMapMode,
-                      onSelected: (val) =>
-                          setState(() => _isFloorMapMode = val),
-                    ),
-                    const SizedBox(width: 8),
-                    if (!_isFloorMapMode) ...[
-                      FilterChip(
-                        label: const Text('Hanya Kamar Kosong'),
-                        selected: _onlyAvailable,
-                        onSelected: (val) =>
-                            setState(() => _onlyAvailable = val),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Semua Jenis'),
-                        selected: _selectedGender == null,
-                        onSelected: (_) =>
-                            setState(() => _selectedGender = null),
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Khusus Putri (Lt. 1-2)'),
-                        selected: _selectedGender == RoomGender.putri,
-                        onSelected: (s) => setState(
-                          () => _selectedGender = s ? RoomGender.putri : null,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Khusus Putra (Lt. 3-4)'),
-                        selected: _selectedGender == RoomGender.putra,
-                        onSelected: (s) => setState(
-                          () => _selectedGender = s ? RoomGender.putra : null,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      for (int floor = 1; floor <= 4; floor++) ...[
-                        ChoiceChip(
-                          label: Text('Lantai $floor'),
-                          selected: _selectedFloor == floor,
-                          onSelected: (s) => setState(
-                            () => _selectedFloor = s ? floor : null,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-                  ],
-                ),
-              ),
-
-              // Daftar Kamar atau Denah Visual 4 Lantai (FR-12)
-              if (_isFloorMapMode)
-                SliverToBoxAdapter(
-                  child: _FloorMapVisualView(
-                    rooms: allRooms,
-                    onSelectRoom: (room) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => RoomDetailAndBookingScreen(
-                            store: widget.store,
-                            room: room,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                )
-              else if (filteredRooms.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Tidak ada kamar yang sesuai dengan filter.',
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
-                  sliver: SliverList.builder(
-                    itemCount: filteredRooms.length,
-                    itemBuilder: (context, index) {
-                      final room = filteredRooms[index];
-                      return _RoomCard(
-                        room: room,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => RoomDetailAndBookingScreen(
-                                store: widget.store,
-                                room: room,
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -497,118 +568,112 @@ class _FloorMapVisualView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-        // Legenda Status Kamar
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _LegendDot(color: Colors.green.shade600, label: 'Kosong'),
-            const SizedBox(width: 16),
-            _LegendDot(color: Colors.amber.shade700, label: 'Ditahan (20m)'),
-            const SizedBox(width: 16),
-            _LegendDot(color: Colors.grey.shade500, label: 'Terisi'),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (int floor = 1; floor <= 4; floor++) ...[
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: Colors.grey.shade300),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Lantai $floor (${floor <= 2 ? "Khusus Putri" : "Khusus Putra"})',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: const [
+              _LegendDot(color: EstopaColors.successText, label: 'Kosong'),
+              SizedBox(width: 16),
+              _LegendDot(color: EstopaColors.warningText, label: 'Ditahan'),
+              SizedBox(width: 16),
+              _LegendDot(color: EstopaColors.muted, label: 'Terisi'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          for (int floor = 1; floor <= 4; floor++) ...[
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Lantai $floor (${floor <= 2 ? "Putri" : "Putra"})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                            color: EstopaColors.textPrimary,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '${rooms.where((r) => r.floor == floor && r.status == RoomStatus.available).length} Kosong',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.green.shade800,
+                        EstopaStatusBadge.success(
+                          '${rooms.where((r) => r.floor == floor && r.status == RoomStatus.available).length} Kosong',
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: rooms
-                        .where((r) => r.floor == floor)
-                        .map((room) {
-                          final isAvail = room.status == RoomStatus.available;
-                          final isHeld = room.status == RoomStatus.held;
-                          final bgColor = isAvail
-                              ? Colors.green.shade50
-                              : (isHeld
-                                  ? Colors.amber.shade100
-                                  : Colors.grey.shade200);
-                          final borderColor = isAvail
-                              ? Colors.green.shade600
-                              : (isHeld
-                                  ? Colors.amber.shade800
-                                  : Colors.grey.shade400);
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: rooms
+                          .where((r) => r.floor == floor)
+                          .map((room) {
+                            final isAvail = room.status == RoomStatus.available;
+                            final isHeld = room.status == RoomStatus.held;
+                            final bgColor = isAvail
+                                ? EstopaColors.successBg
+                                : (isHeld
+                                    ? EstopaColors.warningBg
+                                    : EstopaColors.surface);
+                            final textColor = isAvail
+                                ? EstopaColors.successText
+                                : (isHeld
+                                    ? EstopaColors.warningText
+                                    : EstopaColors.neutralText);
 
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => onSelectRoom(room),
-                            child: Container(
-                              width: 62,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              decoration: BoxDecoration(
-                                color: bgColor,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: borderColor, width: 1.4),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    room.number,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: isAvail
-                                          ? Colors.green.shade900
-                                          : Colors.black87,
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => onSelectRoom(room),
+                              child: Container(
+                                width: 64,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 9,
+                                  horizontal: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: bgColor,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      room.number,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                        color: textColor,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    '${(room.pricePerMonth / 1000).round()}rb',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.black54,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      room.isTestOneRupiahRoom
+                                          ? 'Rp1'
+                                          : '${(room.pricePerMonth / 1000).round()}rb',
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        color: EstopaColors.muted,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          );
-                        })
-                        .toList(),
-                  ),
-                ],
+                            );
+                          })
+                          .toList(),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ],
-      ],
       ),
     );
   }
@@ -625,15 +690,22 @@ class _LegendDot extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 12,
-          height: 12,
+          width: 10,
+          height: 10,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(4),
           ),
         ),
         const SizedBox(width: 6),
-        Text(label, style: const TextStyle(fontSize: 12)),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            color: EstopaColors.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ],
     );
   }
@@ -650,203 +722,131 @@ class _RoomCard extends StatelessWidget {
     final isAvailable = room.status == RoomStatus.available;
     final isHeld = room.status == RoomStatus.held;
 
-    Color statusColor;
-    if (isAvailable) {
-      statusColor = Colors.green.shade700;
-    } else if (isHeld) {
-      statusColor = Colors.orange.shade800;
-    } else {
-      statusColor = Colors.grey.shade600;
-    }
+    final badge = isAvailable
+        ? EstopaStatusBadge.success('Kosong')
+        : (isHeld
+            ? EstopaStatusBadge.warning('Ditahan')
+            : EstopaStatusBadge.neutral('Terisi'));
 
-    final isPutri = room.gender == RoomGender.putri;
+    final typeSubtitle = room.isTestOneRupiahRoom
+        ? 'Uji QRIS Duitku • Total Murni Rp1'
+        : '${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"} • ${room.facilities.contains("AC") ? "AC" : "Kipas"} • Lt. ${room.floor} (${room.genderLabel})';
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Colors.grey.shade300),
-      ),
+      margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              children: [
-                Image.asset(
-                  room.effectivePhotoAsset,
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    height: 120,
-                    color: Colors.grey.shade200,
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.bed_outlined, size: 36),
-                  ),
-                ),
-                Positioned(
-                  left: 10,
-                  top: 10,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      room.isLargeRoom
-                          ? 'Kamar Besar • AC'
-                          : (room.facilities.contains('AC')
-                              ? 'Kamar Kecil • AC'
-                              : 'Kamar Kecil • Kipas'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              // Thumbnail foto kamar asli bergaya rounded Cream Mocha
+              Stack(
                 children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Kamar ${room.number}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.asset(
+                      room.effectivePhotoAsset,
+                      width: 84,
+                      height: 84,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        width: 84,
+                        height: 84,
+                        color: EstopaColors.surface,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.apartment_rounded,
+                          color: EstopaColors.accent,
+                          size: 32,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isPutri
-                          ? Colors.pink.shade50
-                          : Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '${room.genderLabel} • Lantai ${room.floor}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isPutri
-                            ? Colors.pink.shade800
-                            : Colors.blue.shade800,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      room.statusLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: statusColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: room.facilities
-                    .map(
-                      (f) => Container(
+                  if (room.isTestOneRupiahRoom)
+                    Positioned(
+                      left: 5,
+                      bottom: 5,
+                      child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
+                          horizontal: 6,
+                          vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
+                          color: EstopaColors.accent,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text(
-                          f,
+                        child: const Text(
+                          'UJI Rp1',
                           style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade800,
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
-              const Divider(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${AppFormatters.currency(room.pricePerMonth)} / bulan',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const Text(
-                        '+ Air Rp35.000/bln',
-                        style: TextStyle(fontSize: 11, color: Colors.black54),
-                      ),
-                    ],
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: onTap,
-                    icon: Icon(
-                      isAvailable
-                          ? Icons.shopping_bag_outlined
-                          : Icons.info_outline,
-                      size: 16,
                     ),
-                    label: Text(isAvailable ? 'Lihat & Pesan' : 'Detail'),
-                  ),
                 ],
               ),
-                ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Kamar ${room.number}',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: EstopaColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        badge,
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      typeSubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: EstopaColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          AppFormatters.currency(room.pricePerMonth),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: EstopaColors.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          room.isTestOneRupiahRoom ? 'murni' : '/bulan',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: EstopaColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -37,9 +37,20 @@ void main() {
 
     test('FR-12 s.d. FR-16 + Uji Kasus Batas: Tahan 20m, Pemesanan Ganda, Webhook Ganda', () {
       final store = EstopaStore();
-      expect(store.rooms.length, 39);
+      expect(store.rooms.where((r) => !r.isTestOneRupiahRoom).length, 39);
+      final testRp1Room = store.rooms.firstWhere((r) => r.number == 'UJI-1');
+      expect(testRp1Room.isTestOneRupiahRoom, isTrue);
+      expect(
+        CostConstants.calculateTotal(
+          roomPricePerMonth: testRp1Room.pricePerMonth,
+          months: 1,
+        ),
+        1,
+      );
 
-      final targetRoom = store.availableRooms.first;
+      final targetRoom = store.availableRooms.firstWhere(
+        (r) => !r.isTestOneRupiahRoom,
+      );
       final hold = store.createBookingHold(
         room: targetRoom,
         months: 1,
@@ -318,7 +329,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Penghuni & Kamar'));
+      await tester.tap(find.text('Penghuni').last);
       await tester.pumpAndSettle();
 
       // Pastikan nomor kamar 1 digit ('2') tidak memicu RangeError dan calon penghuni tampil

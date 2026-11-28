@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
-/// Widget kartu QRIS Standar Nasional (Sandbox) dengan matriks QR deterministik dari payload.
+/// Widget kartu QRIS Standar Nasional (Duitku Payment Gateway / Sandbox).
 /// Digunakan untuk QR Pemesanan 20 Menit (FR-14) dan QR Tagihan 24 Jam (FR-03).
 class QrisPaymentCard extends StatelessWidget {
   final String title;
@@ -10,6 +12,7 @@ class QrisPaymentCard extends StatelessWidget {
   final int totalAmount;
   final String expiryLabel;
   final bool isBookingQr;
+  final String? gatewayBadge;
 
   const QrisPaymentCard({
     super.key,
@@ -19,31 +22,24 @@ class QrisPaymentCard extends StatelessWidget {
     required this.totalAmount,
     required this.expiryLabel,
     required this.isBookingQr,
+    this.gatewayBadge,
   });
 
   @override
   Widget build(BuildContext context) {
     final badgeColor =
-        isBookingQr ? Colors.deepOrange.shade700 : Colors.teal.shade800;
+        isBookingQr ? EstopaColors.accent : EstopaColors.accentDark;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade300, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: EstopaColors.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: EstopaColors.border, width: 1.2),
       ),
       child: Column(
         children: [
-          // Header QRIS
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -54,23 +50,27 @@ class QrisPaymentCard extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: badgeColor,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   isBookingQr ? 'QRIS PEMESANAN (20M)' : 'QRIS TAGIHAN (24J)',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 10.5,
                   ),
                 ),
               ),
-              const Text(
-                'NMID: ID2026ESTOPAKOS039',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black54,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  gatewayBadge ?? 'DUITKU QRIS',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: EstopaColors.muted,
+                  ),
                 ),
               ),
             ],
@@ -80,145 +80,74 @@ class QrisPaymentCard extends StatelessWidget {
             title,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w800,
               fontSize: 15,
+              color: EstopaColors.textPrimary,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Colors.black54),
+            style: const TextStyle(fontSize: 12, color: EstopaColors.muted),
           ),
           const SizedBox(height: 14),
 
-          // Matriks QR Code deterministik dari qrPayload
+          // QR Code asli yang dapat dipindai (EMVCo QRIS dari Duitku)
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.black87, width: 2.5),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: EstopaColors.textPrimary, width: 2),
             ),
-            child: CustomPaint(
-              size: const Size(176, 176),
-              painter: _DeterministicQrPainter(payload: qrPayload),
+            child: QrImageView(
+              data: qrPayload.trim().isEmpty ? 'QRIS-ESTOPA-KOS' : qrPayload,
+              version: QrVersions.auto,
+              size: 190,
+              backgroundColor: Colors.white,
+              errorCorrectionLevel: QrErrorCorrectLevel.M,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             AppFormatters.currency(totalAmount),
             style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
               color: badgeColor,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             expiryLabel,
+            textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 11,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: Colors.deepOrange,
+              color: EstopaColors.warningText,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(8),
+              color: EstopaColors.surface,
+              borderRadius: BorderRadius.circular(10),
             ),
             child: SelectableText(
               qrPayload,
               textAlign: TextAlign.center,
+              maxLines: 3,
               style: const TextStyle(
                 fontSize: 10,
                 fontFamily: 'monospace',
-                color: Colors.black54,
+                color: EstopaColors.muted,
               ),
             ),
           ),
         ],
       ),
     );
-  }
-}
-
-class _DeterministicQrPainter extends CustomPainter {
-  final String payload;
-
-  _DeterministicQrPainter({required this.payload});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const int gridCount = 21;
-    final double cellSize = size.width / gridCount;
-    final Paint darkPaint = Paint()
-      ..color = Colors.black87
-      ..style = PaintingStyle.fill;
-
-    bool isFinderPattern(int r, int c) {
-      final topLeft = r < 7 && c < 7;
-      final topRight = r < 7 && c >= gridCount - 7;
-      final bottomLeft = r >= gridCount - 7 && c < 7;
-      return topLeft || topRight || bottomLeft;
-    }
-
-    void drawFinder(int startR, int startC) {
-      for (int r = 0; r < 7; r++) {
-        for (int c = 0; c < 7; c++) {
-          final isBorder = r == 0 || r == 6 || c == 0 || c == 6;
-          final isInner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          if (isBorder || isInner) {
-            canvas.drawRect(
-              Rect.fromLTWH(
-                (startC + c) * cellSize,
-                (startR + r) * cellSize,
-                cellSize,
-                cellSize,
-              ),
-              darkPaint,
-            );
-          }
-        }
-      }
-    }
-
-    drawFinder(0, 0);
-    drawFinder(0, gridCount - 7);
-    drawFinder(gridCount - 7, 0);
-
-    final codeUnits = payload.codeUnits;
-    for (int r = 0; r < gridCount; r++) {
-      for (int c = 0; c < gridCount; c++) {
-        if (isFinderPattern(r, c)) continue;
-        // Timing pattern
-        if (r == 6 || c == 6) {
-          if ((r + c) % 2 == 0) {
-            canvas.drawRect(
-              Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize),
-              darkPaint,
-            );
-          }
-          continue;
-        }
-        final idx = (r * gridCount + c) % codeUnits.length;
-        final charVal = codeUnits[idx];
-        final hash = ((charVal * 31) + (r * 17) + (c * 13)) % 7;
-        if (hash < 3) {
-          canvas.drawRect(
-            Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize),
-            darkPaint,
-          );
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DeterministicQrPainter oldDelegate) {
-    return oldDelegate.payload != payload;
   }
 }

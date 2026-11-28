@@ -9,3 +9,4 @@ environment:
 dependencies:
   postgres: ^3.5.4
   mailer: ^6.1.2
+  crypto: ^3.0.6

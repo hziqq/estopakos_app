@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
+import '../theme/app_theme.dart';
 import 'admin_dashboard_screen.dart';
 import 'tenant_dashboard_screen.dart';
 
@@ -16,12 +17,13 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _idCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
+  bool _obscurePassword = true;
+  bool _showDemoAccounts = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    // Jika sudah login dari alur pemesanan baru, langsung arahkan ke dashboard
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _redirectIfAuthenticated();
     });
@@ -75,169 +77,284 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Masuk Akun Estopa Kos (FR-29)'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Selamat Datang di Estopa Kos',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Masuk menggunakan Email atau Nomor HP beserta kata sandi Anda. Menu otomatis menyesuaikan peran (Admin / Penghuni).',
-              style: TextStyle(color: Colors.black54, fontSize: 13),
-            ),
-            const SizedBox(height: 20),
+      backgroundColor: EstopaColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Tombol kembali bulat lembut
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: IconButton.styleFrom(
+                    backgroundColor: EstopaColors.surface,
+                    foregroundColor: EstopaColors.textPrimary,
+                  ),
+                  icon: const Icon(Icons.chevron_left_rounded, size: 24),
+                ),
+              ),
+              const SizedBox(height: 18),
 
-            if (_errorMessage != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.red.shade300),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.error_outline, color: Colors.red),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: TextStyle(
-                          color: Colors.red.shade900,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
+              // Ikon logo & judul terpusat sesuai Mockup 3 Cream Mocha
+              Center(
+                child: Container(
+                  width: 74,
+                  height: 74,
+                  decoration: BoxDecoration(
+                    color: EstopaColors.accent,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: const Icon(
+                    Icons.apartment_rounded,
+                    color: Colors.white,
+                    size: 38,
+                  ),
                 ),
               ),
+              const SizedBox(height: 16),
+              const Text(
+                'Estopa Kos',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: EstopaColors.textPrimary,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Masuk untuk mengelola kos dan tagihanmu',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: EstopaColors.muted,
+                ),
+              ),
+              const SizedBox(height: 28),
 
-            TextField(
-              controller: _idCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Email atau Nomor HP',
-                prefixIcon: Icon(Icons.person_outline),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _pwdCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Kata Sandi',
-                prefixIcon: Icon(Icons.lock_outline),
-                border: OutlineInputBorder(),
-                helperText:
-                    'Lupa kata sandi? Hubungi Admin Estopa Kos untuk direset (FR-22).',
-              ),
-              onSubmitted: (_) => _attemptLogin(),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton.icon(
-                onPressed: () => _attemptLogin(),
-                icon: const Icon(Icons.login),
-                label: const Text('Masuk Sekarang'),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.black38,
-                  visualDensity: VisualDensity.compact,
-                  textStyle: const TextStyle(fontSize: 11.5),
-                ),
-                onPressed: () => _attemptLogin(
-                  EstopaStore.adminEmail,
-                  EstopaStore.adminPassword,
-                ),
-                child: const Text('Akses Pengelola / Admin'),
-              ),
-            ),
-            const SizedBox(height: 18),
-
-            // Panel Akun Demo Satu-Klik Penghuni
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
+              if (_errorMessage != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: EstopaColors.dangerBg,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
                     children: [
-                      Icon(Icons.bolt, size: 18, color: Colors.deepOrange),
-                      SizedBox(width: 6),
-                      Text(
-                        'Pintasan Akun Penghuni (Demo Uji)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: EstopaColors.dangerText,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: EstopaColors.dangerText,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  _QuickLoginTile(
-                    title: 'Nadia Salsabila (Kamar 101 - Putri)',
-                    subtitle: 'nadia@gmail.com • Tagihan Belum Bayar (H-2)',
-                    badge: 'BELUM BAYAR',
-                    badgeColor: Colors.orange.shade800,
-                    onTap: () => _attemptLogin(
-                      'nadia@gmail.com',
-                      'password123',
+                ),
+
+              const Text(
+                'Email atau Nomor HP',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: EstopaColors.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _idCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'nama@email.com',
+                  prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              const Text(
+                'Kata Sandi',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: EstopaColors.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _pwdCtrl,
+                obscureText: _obscurePassword,
+                decoration: InputDecoration(
+                  hintText: '••••••••',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                      color: EstopaColors.muted,
                     ),
                   ),
-                  _QuickLoginTile(
-                    title: 'Rizky Pratama (Kamar 301 - Putra)',
-                    subtitle: 'rizky@gmail.com • Terlambat 3 Hari (+Rp150.000)',
-                    badge: 'TERLAMBAT',
-                    badgeColor: Colors.red.shade700,
-                    onTap: () => _attemptLogin(
-                      'rizky@gmail.com',
-                      'password123',
+                ),
+                onSubmitted: (_) => _attemptLogin(),
+              ),
+              const SizedBox(height: 22),
+
+              SizedBox(
+                height: 52,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: EstopaColors.accent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  _QuickLoginTile(
-                    title: 'Kevin Immanuel (Kamar 305 - Putra)',
-                    subtitle: 'kevin@gmail.com • Tagihan Sudah Lunas',
-                    badge: 'LUNAS',
-                    badgeColor: Colors.green.shade700,
-                    onTap: () => _attemptLogin(
-                      'kevin@gmail.com',
-                      'password123',
+                  onPressed: () => _attemptLogin(),
+                  child: const Text(
+                    'Masuk',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              const Text(
+                'Belum punya akun? Pesan kamar dulu',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: EstopaColors.muted),
+              ),
+              const SizedBox(height: 12),
+
+              SizedBox(
+                height: 50,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: EstopaColors.surface,
+                    foregroundColor: EstopaColors.textPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  _QuickLoginTile(
-                    title: 'Dinda Maharani (Kamar 202 Dikosongkan)',
-                    subtitle: 'dinda@gmail.com • Akun Nonaktif (FR-21)',
-                    badge: 'NONAKTIF',
-                    badgeColor: Colors.grey.shade700,
-                    onTap: () => _attemptLogin(
-                      'dinda@gmail.com',
-                      'password123',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text(
+                    'Lihat Kamar Kosong',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Pintasan cepat Admin & Akun Uji (dibuat rapi dan bisa dibuka/tutup)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: () => _attemptLogin(
+                      EstopaStore.adminEmail,
+                      EstopaStore.adminPassword,
+                    ),
+                    child: const Text(
+                      'Masuk Admin',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                  const Text('•', style: TextStyle(color: EstopaColors.muted)),
+                  TextButton(
+                    onPressed: () => setState(
+                      () => _showDemoAccounts = !_showDemoAccounts,
+                    ),
+                    child: Text(
+                      _showDemoAccounts
+                          ? 'Sembunyikan Akun Demo'
+                          : 'Pintasan Akun Demo',
+                      style: const TextStyle(fontSize: 12.5),
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
+
+              if (_showDemoAccounts) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: EstopaColors.card,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: EstopaColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Pintasan Akun Penghuni (Demo Uji)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: EstopaColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _QuickLoginTile(
+                        roomNumber: '2',
+                        title: 'Nadia Salsabila (Putri)',
+                        subtitle: 'nadia@gmail.com • Belum Bayar',
+                        badge: EstopaStatusBadge.warning('Belum Bayar'),
+                        onTap: () => _attemptLogin(
+                          'nadia@gmail.com',
+                          'password123',
+                        ),
+                      ),
+                      _QuickLoginTile(
+                        roomNumber: '23',
+                        title: 'Rizky Pratama (Putra)',
+                        subtitle: 'rizky@gmail.com • Terlambat 3 Hari',
+                        badge: EstopaStatusBadge.danger('Terlambat'),
+                        onTap: () => _attemptLogin(
+                          'rizky@gmail.com',
+                          'password123',
+                        ),
+                      ),
+                      _QuickLoginTile(
+                        roomNumber: '24',
+                        title: 'Kevin Immanuel (Putra)',
+                        subtitle: 'kevin@gmail.com • Sudah Lunas',
+                        badge: EstopaStatusBadge.success('Lunas'),
+                        onTap: () => _attemptLogin(
+                          'kevin@gmail.com',
+                          'password123',
+                        ),
+                      ),
+                      _QuickLoginTile(
+                        roomNumber: '12',
+                        title: 'Dinda Maharani (Keluar)',
+                        subtitle: 'dinda@gmail.com • Nonaktif',
+                        badge: EstopaStatusBadge.neutral('Nonaktif'),
+                        onTap: () => _attemptLogin(
+                          'dinda@gmail.com',
+                          'password123',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -245,47 +362,72 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class _QuickLoginTile extends StatelessWidget {
+  final String roomNumber;
   final String title;
   final String subtitle;
-  final String badge;
-  final Color badgeColor;
+  final Widget badge;
   final VoidCallback onTap;
 
   const _QuickLoginTile({
+    required this.roomNumber,
     required this.title,
     required this.subtitle,
     required this.badge,
-    required this.badgeColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      child: ListTile(
-        dense: true,
-        onTap: onTap,
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-        ),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: badgeColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            badge,
-            style: TextStyle(
-              color: badgeColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 10,
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: EstopaColors.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                roomNumber,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: EstopaColors.accent,
+                  fontSize: 13.5,
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: EstopaColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: EstopaColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            badge,
+          ],
         ),
       ),
     );

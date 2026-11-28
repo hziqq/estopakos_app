@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/qris_box.dart';
 import 'login_screen.dart';
@@ -215,178 +217,212 @@ class _RoomDetailAndBookingScreenState
   Widget build(BuildContext context) {
     final room = widget.room;
     final isAvailable = room.status == RoomStatus.available;
-    final roomCost = room.pricePerMonth * _selectedMonths;
-    final waterCost = CostConstants.waterFeePerMonth * _selectedMonths;
+    final roomCost = room.isTestOneRupiahRoom
+        ? 1
+        : room.pricePerMonth * _selectedMonths;
+    final waterCost = room.isTestOneRupiahRoom
+        ? 0
+        : CostConstants.waterFeePerMonth * _selectedMonths;
+    final txFee =
+        room.isTestOneRupiahRoom ? 0 : CostConstants.transactionFee;
     final total = CostConstants.calculateTotal(
       roomPricePerMonth: room.pricePerMonth,
       months: _selectedMonths,
     );
 
     return Scaffold(
+      backgroundColor: EstopaColors.background,
       appBar: AppBar(
-        title: Text('Kamar ${room.number} (Lantai ${room.floor})'),
+        backgroundColor: EstopaColors.background,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Center(
+            child: IconButton(
+              onPressed: () => Navigator.pop(context),
+              style: IconButton.styleFrom(
+                backgroundColor: EstopaColors.surface,
+                foregroundColor: EstopaColors.textPrimary,
+              ),
+              icon: const Icon(Icons.chevron_left_rounded, size: 22),
+            ),
+          ),
+        ),
+        title: const Text(
+          'Detail Kamar',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Info Kamar (FR-12)
-            Card(
-              elevation: 0,
-              clipBehavior: Clip.antiAlias,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    onTap: () {
-                      showDialog<void>(
-                        context: context,
-                        builder: (ctx) => Dialog(
-                          insetPadding: const EdgeInsets.all(16),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AppBar(
-                                title: Text(
-                                  'Foto Kamar ${room.number} (${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"})',
-                                  style: const TextStyle(fontSize: 15),
-                                ),
-                                automaticallyImplyLeading: false,
-                                actions: [
-                                  IconButton(
-                                    onPressed: () => Navigator.pop(ctx),
-                                    icon: const Icon(Icons.close),
-                                  ),
-                                ],
-                              ),
-                              InteractiveViewer(
-                                child: Image.asset(
-                                  room.effectivePhotoAsset,
-                                  fit: BoxFit.contain,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                    child: Stack(
-                      children: [
-                        Image.asset(
-                          room.effectivePhotoAsset,
-                          height: 190,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Container(
-                            height: 140,
-                            color: Colors.grey.shade200,
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.bed_outlined, size: 42),
-                          ),
-                        ),
-                        Positioned(
-                          right: 10,
-                          bottom: 10,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.zoom_in,
-                                  size: 14,
-                                  color: Colors.white,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Perbesar Foto',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
+            // Foto Kamar Besar (ketuk untuk perbesar) bergaya Mockup 2
+            GestureDetector(
+              onTap: () {
+                showDialog<void>(
+                  context: context,
+                  builder: (ctx) => Dialog(
+                    insetPadding: const EdgeInsets.all(16),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Kamar ${room.number} • Kos ${room.genderLabel}',
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Chip(
-                              label: Text(room.statusLabel),
-                              visualDensity: VisualDensity.compact,
+                        AppBar(
+                          title: Text(
+                            'Foto Kamar ${room.number} (${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"})',
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                          automaticallyImplyLeading: false,
+                          actions: [
+                            IconButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              icon: const Icon(Icons.close),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Harga Sewa: ${AppFormatters.currency(room.pricePerMonth)} / bulan',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.primary,
+                        InteractiveViewer(
+                          child: Image.asset(
+                            room.effectivePhotoAsset,
+                            fit: BoxFit.contain,
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Fasilitas Kamar:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: room.facilities
-                              .map(
-                                (f) => Chip(
-                                  label: Text(
-                                    f,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              )
-                              .toList(),
                         ),
                       ],
                     ),
                   ),
-                ],
+                );
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: Stack(
+                  children: [
+                    Image.asset(
+                      room.effectivePhotoAsset,
+                      height: 210,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        height: 180,
+                        color: EstopaColors.surface,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.apartment_rounded,
+                          size: 48,
+                          color: EstopaColors.accent,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 12,
+                      bottom: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EstopaColors.textPrimary.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.zoom_in, size: 14, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text(
+                              'Perbesar Foto',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 16),
+
+            // Judul, Status, Harga bergaya Mockup 2
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Kamar ${room.number}',
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: EstopaColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"} • ${room.facilities.contains("AC") ? "AC" : "Kipas"} • Lt. ${room.floor} (${room.genderLabel})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: EstopaColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    room.status == RoomStatus.available
+                        ? EstopaStatusBadge.success('Kosong')
+                        : (room.status == RoomStatus.held
+                            ? EstopaStatusBadge.warning('Ditahan')
+                            : EstopaStatusBadge.neutral('Terisi')),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${AppFormatters.currency(room.pricePerMonth)}/bln',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: EstopaColors.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Pill Fasilitas Kamar
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: room.facilities
+                  .map(
+                    (f) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: EstopaColors.surface,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        f,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: EstopaColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
             ),
             const SizedBox(height: 16),
 
@@ -564,20 +600,48 @@ class _RoomDetailAndBookingScreenState
                     ),
                     const SizedBox(height: 16),
 
-                    // Pilihan Durasi Bulan Sewa (1, 3, 6, 12 Bulan)
+                    // Pilihan Durasi Bulan Sewa (1, 3, 6, 12 Bulan) bergaya Mockup 2
                     const Text(
-                      'Pilih Durasi Sewa Awal (Bulan):',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      'Lama sewa',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: EstopaColors.textPrimary,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
+                    const SizedBox(height: 10),
+                    Row(
                       children: [1, 3, 6, 12].map((m) {
-                        return ChoiceChip(
-                          label: Text('$m Bulan'),
-                          selected: _selectedMonths == m,
-                          onSelected: (_) =>
-                              setState(() => _selectedMonths = m),
+                        final selected = _selectedMonths == m;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(right: m == 12 ? 0 : 8),
+                            child: GestureDetector(
+                              onTap: () => setState(() => _selectedMonths = m),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? EstopaColors.accent
+                                      : EstopaColors.surface,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '$m bln',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                    color: selected
+                                        ? Colors.white
+                                        : EstopaColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         );
                       }).toList(),
                     ),
@@ -677,43 +741,45 @@ class _RoomDetailAndBookingScreenState
                     ),
                     const SizedBox(height: 16),
 
-                    // Rincian Perhitungan Biaya (FR-02)
+                    // Rincian Pembayaran bergaya Mockup 2
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer
-                            .withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(12),
+                        color: EstopaColors.card,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: EstopaColors.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Rincian Pembayaran Pemesanan (FR-02)',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                            'Rincian Pembayaran',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                              color: EstopaColors.textPrimary,
+                            ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           _PriceRow(
-                            label:
-                                'Harga Kamar (${AppFormatters.currency(room.pricePerMonth)} × $_selectedMonths bln)',
+                            label: 'Uang kamar ($_selectedMonths bulan)',
                             value: AppFormatters.currency(roomCost),
                           ),
                           _PriceRow(
-                            label:
-                                'Biaya Air (${AppFormatters.currency(CostConstants.waterFeePerMonth)} × $_selectedMonths bln)',
+                            label: room.isTestOneRupiahRoom
+                                ? 'Uang air (Mode Uji Rp1)'
+                                : 'Uang air',
                             value: AppFormatters.currency(waterCost),
                           ),
                           _PriceRow(
-                            label: 'Biaya Transaksi Payment Gateway',
-                            value: AppFormatters.currency(
-                              CostConstants.transactionFee,
-                            ),
+                            label: room.isTestOneRupiahRoom
+                                ? 'Uang admin (Mode Uji Rp1)'
+                                : 'Uang admin',
+                            value: AppFormatters.currency(txFee),
                           ),
-                          const Divider(),
+                          const Divider(height: 20),
                           _PriceRow(
-                            label: 'Total Bayar',
+                            label: 'Total',
                             value: AppFormatters.currency(total),
                             isBold: true,
                           ),
@@ -723,12 +789,21 @@ class _RoomDetailAndBookingScreenState
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
-                      height: 48,
-                      child: FilledButton.icon(
+                      height: 52,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: EstopaColors.accent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
                         onPressed: _submitBooking,
-                        icon: const Icon(Icons.qr_code_2),
-                        label: const Text(
-                          'Pesan Kamar & Buat QRIS (Tahan 20 Menit)',
+                        child: const Text(
+                          'Pesan Kamar Ini',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -762,6 +837,13 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
   Timer? _timer;
   Duration _remaining = const Duration(minutes: 20);
   bool _isProcessingWebhook = false;
+  bool _isLoadingDuitku = true;
+  bool _isCheckingDuitku = false;
+  String? _duitkuQrString;
+  String? _duitkuPaymentUrl;
+  String? _duitkuReference;
+  String? _duitkuOrderId;
+  String? _duitkuStatusNote;
 
   @override
   void initState() {
@@ -770,6 +852,81 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       _updateRemaining();
     });
+    _initDuitkuPayment();
+  }
+
+  Future<void> _initDuitkuPayment() async {
+    final hold = widget.hold;
+    final res = await widget.store.createDuitkuPayment(
+      type: 'booking',
+      holdId: hold.id,
+      roomNumber: hold.roomNumber,
+      amount: hold.totalAmount,
+      productDetails:
+          'Pemesanan Kamar ${hold.roomNumber} Estopa Kos (${hold.months} Bulan)',
+      email: hold.email,
+      phone: hold.phone,
+      customerName: hold.fullName,
+      expiryMinutes: CostConstants.bookingHoldMinutes,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isLoadingDuitku = false;
+      if (res != null && res['success'] == true) {
+        _duitkuQrString = (res['qrString'] as String?)?.trim();
+        _duitkuPaymentUrl = (res['paymentUrl'] as String?)?.trim();
+        _duitkuReference = res['reference']?.toString();
+        _duitkuOrderId = res['merchantOrderId']?.toString();
+        _duitkuStatusNote =
+            'Terhubung ke Duitku ${(res['environment'] ?? 'sandbox').toString().toUpperCase()} (${res['merchantCode'] ?? 'DS38707'})';
+      } else {
+        _duitkuStatusNote =
+            (res?['statusMessage'] as String?) ??
+            'Mode QR Lokal (Duitku belum terhubung)';
+      }
+    });
+  }
+
+  Future<void> _openDuitkuPaymentPage() async {
+    final urlStr = _duitkuPaymentUrl;
+    if (urlStr == null || urlStr.isEmpty) return;
+    final uri = Uri.tryParse(urlStr);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Tidak dapat membuka URL: $urlStr')),
+      );
+    }
+  }
+
+  Future<void> _checkDuitkuStatus() async {
+    final orderId = _duitkuOrderId;
+    if (orderId == null || orderId.isEmpty || _isCheckingDuitku) return;
+    setState(() => _isCheckingDuitku = true);
+    final res = await widget.store.checkDuitkuPaymentStatus(
+      merchantOrderId: orderId,
+      type: 'booking',
+      holdId: widget.hold.id,
+      roomNumber: widget.hold.roomNumber,
+      plainPassword: _resolvedPlainPassword,
+    );
+    if (!mounted) return;
+    setState(() => _isCheckingDuitku = false);
+
+    if (res != null && res['isPaid'] == true) {
+      _handleSuccessWebhook();
+      return;
+    }
+
+    final code = res?['statusCode']?.toString() ?? '-';
+    final msg =
+        res?['statusMessage']?.toString() ?? 'Pembayaran belum diterima.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Status Duitku ($code): $msg'),
+      ),
+    );
   }
 
   void _updateRemaining() {
@@ -1109,32 +1266,35 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            // Countdown Banner 20 Menit (FR-14)
+            // Countdown Banner 20 Menit bergaya Cream Mocha
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.amber.shade100,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.amber.shade700),
+                color: EstopaColors.warningBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: EstopaColors.border),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.timer, color: Colors.deepOrange),
+                  const Icon(Icons.timer_rounded, color: EstopaColors.accent),
                   const SizedBox(width: 10),
-                  Expanded(
+                  const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Kamar Ditahan Selama 20 Menit (FR-14)',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                        Text(
+                          'Kamar Ditahan Selama 20 Menit',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: EstopaColors.textPrimary,
+                          ),
                         ),
                         Text(
-                          'Selesaikan pembayaran sebelum waktu habis agar kamar & data tidak hangus.',
+                          'Selesaikan pembayaran sebelum waktu habis.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.grey.shade900,
+                            color: EstopaColors.muted,
                           ),
                         ),
                       ],
@@ -1146,15 +1306,15 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.deepOrange,
-                      borderRadius: BorderRadius.circular(8),
+                      color: EstopaColors.accent,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       AppFormatters.countdown(_remaining),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
                       ),
                     ),
                   ),
@@ -1163,15 +1323,123 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Kartu Simulasi QRIS Pemesanan (Berbeda dari QR Tagihan Bulanan - FR-03)
+            // Kartu QRIS Pemesanan (Duitku Payment Gateway Sandbox / Fallback)
             QrisPaymentCard(
               title: 'Estopa Kos • Pemesanan Kamar ${hold.roomNumber}',
               subtitle: 'Pemesan: ${hold.fullName} (${hold.months} Bulan)',
-              qrPayload: hold.qrPayload,
+              qrPayload: (_duitkuQrString != null && _duitkuQrString!.isNotEmpty)
+                  ? _duitkuQrString!
+                  : hold.qrPayload,
               totalAmount: hold.totalAmount,
               expiryLabel:
                   'Batas Waktu QR Pemesanan: ${AppFormatters.countdown(_remaining)} (20 Menit)',
               isBookingQr: true,
+              gatewayBadge: _duitkuReference != null
+                  ? 'DUITKU • $_duitkuReference'
+                  : 'DUITKU QRIS',
+            ),
+            const SizedBox(height: 12),
+
+            // Panel Pembayaran Langsung Duitku.com (Sandbox)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: EstopaColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: EstopaColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        size: 18,
+                        color: EstopaColors.accent,
+                      ),
+                      const SizedBox(width: 6),
+                      const Expanded(
+                        child: Text(
+                          'Payment Gateway Duitku.com (Sandbox)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      if (_isLoadingDuitku)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isLoadingDuitku
+                        ? 'Menghubungi Duitku Sandbox untuk membuat QRIS...'
+                        : (_duitkuStatusNote ??
+                            'Siap melakukan pembayaran melalui Duitku.'),
+                    style: const TextStyle(fontSize: 12, color: Colors.black87),
+                  ),
+                  if (_duitkuOrderId != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Order ID: $_duitkuOrderId${_duitkuReference != null ? " • Ref: $_duitkuReference" : ""}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
+                  if (_duitkuPaymentUrl != null &&
+                      _duitkuPaymentUrl!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _openDuitkuPaymentPage,
+                        icon: const Icon(Icons.open_in_new, size: 18),
+                        label: const Text('Buka Halaman Bayar Duitku (Sandbox)'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _isCheckingDuitku ? null : _checkDuitkuStatus,
+                        icon: _isCheckingDuitku
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync, size: 18),
+                        label: Text(
+                          _isCheckingDuitku
+                              ? 'Mengecek Status ke Duitku...'
+                              : 'Cek Status Pembayaran Duitku',
+                        ),
+                      ),
+                    ),
+                  ] else if (!_isLoadingDuitku) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() => _isLoadingDuitku = true);
+                        _initDuitkuPayment();
+                      },
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Coba Hubungkan Ulang ke Duitku'),
+                    ),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             Card(
@@ -1208,27 +1476,32 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
             ),
             const SizedBox(height: 20),
 
-            // Panel Simulator Sandbox Payment Gateway untuk Demo Sprint 3
+            // Panel Simulator Sandbox Payment Gateway untuk Demo
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.blueGrey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blueGrey.shade200),
+                color: EstopaColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: EstopaColors.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.science_outlined, size: 18),
+                      Icon(
+                        Icons.science_outlined,
+                        size: 18,
+                        color: EstopaColors.muted,
+                      ),
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           'Simulator Webhook Payment Gateway (Sandbox)',
                           style: TextStyle(
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             fontSize: 13,
+                            color: EstopaColors.textPrimary,
                           ),
                         ),
                       ),
@@ -1239,7 +1512,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.green.shade700,
+                        backgroundColor: EstopaColors.successText,
                       ),
                       onPressed: _handleSuccessWebhook,
                       icon: const Icon(Icons.check_circle_outline),
@@ -1253,7 +1526,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red.shade700,
+                        foregroundColor: EstopaColors.dangerText,
                       ),
                       onPressed: () {
                         _timer?.cancel();
@@ -1298,15 +1571,17 @@ class _PriceRow extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: isBold ? 14 : 13,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                color: isBold ? EstopaColors.textPrimary : EstopaColors.muted,
+                fontWeight: isBold ? FontWeight.w800 : FontWeight.w500,
               ),
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontSize: isBold ? 15 : 13,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              fontSize: isBold ? 16 : 13,
+              color: isBold ? EstopaColors.accent : EstopaColors.textPrimary,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
             ),
           ),
         ],

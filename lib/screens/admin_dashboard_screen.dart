@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/receipt_dialog.dart';
 
@@ -34,68 +35,115 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         final openComplaints = widget.store.complaints
             .where((c) => c.status != ComplaintStatus.resolved)
             .length;
+        final occupiedCount = widget.store.rooms
+            .where((r) => !r.isTestOneRupiahRoom && r.status == RoomStatus.occupied)
+            .length;
+        final totalNormalRooms =
+            widget.store.rooms.where((r) => !r.isTestOneRupiahRoom).length;
+
+        const titles = [
+          'Tagihan & Dana Masuk',
+          'Penghuni & Kamar',
+          'Keluhan Penghuni',
+          'Pengumuman & Notif',
+        ];
+        final subtitles = [
+          'Ringkasan kas & status pembayaran kos',
+          '$occupiedCount/$totalNormalRooms kamar terisi • ${widget.store.bookingHolds.length} calon masuk',
+          '$openComplaints keluhan perlu ditindaklanjuti',
+          'Siaran info ke seluruh penghuni aktif',
+        ];
 
         return Scaffold(
+          backgroundColor: EstopaColors.background,
           appBar: AppBar(
-            title: const Column(
+            backgroundColor: EstopaColors.background,
+            title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Panel Admin Estopa Kos',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  titles[_selectedIndex],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 21,
+                    color: EstopaColors.textPrimary,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 Text(
-                  'Pemilik / Pengelola • 39 Kamar (4 Lantai)',
-                  style: TextStyle(fontSize: 11),
+                  subtitles[_selectedIndex],
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: EstopaColors.muted,
+                  ),
                 ),
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Keluar Admin',
-                onPressed: () {
-                  widget.store.logout();
-                  Navigator.popUntil(context, (r) => r.isFirst);
-                },
-                icon: const Icon(Icons.logout),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: IconButton(
+                  tooltip: 'Keluar Admin',
+                  style: IconButton.styleFrom(
+                    backgroundColor: EstopaColors.surface,
+                    foregroundColor: EstopaColors.textPrimary,
+                  ),
+                  onPressed: () {
+                    widget.store.logout();
+                    Navigator.popUntil(context, (r) => r.isFirst);
+                  },
+                  icon: const Icon(Icons.logout_rounded, size: 19),
+                ),
               ),
             ],
           ),
           body: pages[_selectedIndex],
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (idx) =>
-                setState(() => _selectedIndex = idx),
-            destinations: [
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: unpaidCount > 0,
-                  label: Text('$unpaidCount'),
-                  child: const Icon(Icons.account_balance_wallet_outlined),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: EstopaColors.border)),
+            ),
+            child: NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (idx) =>
+                  setState(() => _selectedIndex = idx),
+              destinations: [
+                NavigationDestination(
+                  icon: Badge(
+                    backgroundColor: EstopaColors.accent,
+                    isLabelVisible: unpaidCount > 0,
+                    label: Text('$unpaidCount'),
+                    child: const Icon(Icons.credit_card_outlined),
+                  ),
+                  selectedIcon: const Icon(Icons.credit_card_rounded),
+                  label: 'Tagihan',
                 ),
-                selectedIcon: const Icon(Icons.account_balance_wallet),
-                label: 'Tagihan & Dana Masuk',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.people_outline),
-                selectedIcon: Icon(Icons.people),
-                label: 'Penghuni & Kamar',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: openComplaints > 0,
-                  label: Text('$openComplaints'),
-                  child: const Icon(Icons.handyman_outlined),
+                NavigationDestination(
+                  icon: Badge(
+                    backgroundColor: EstopaColors.accent,
+                    isLabelVisible: widget.store.bookingHolds.isNotEmpty,
+                    label: Text('${widget.store.bookingHolds.length}'),
+                    child: const Icon(Icons.people_outline_rounded),
+                  ),
+                  selectedIcon: const Icon(Icons.people_rounded),
+                  label: 'Penghuni',
                 ),
-                selectedIcon: const Icon(Icons.handyman),
-                label: 'Keluhan',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.campaign_outlined),
-                selectedIcon: Icon(Icons.campaign),
-                label: 'Pengumuman',
-              ),
-            ],
+                NavigationDestination(
+                  icon: Badge(
+                    backgroundColor: EstopaColors.dangerText,
+                    isLabelVisible: openComplaints > 0,
+                    label: Text('$openComplaints'),
+                    child: const Icon(Icons.error_outline_rounded),
+                  ),
+                  selectedIcon: const Icon(Icons.error_rounded),
+                  label: 'Keluhan',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.notifications_none_rounded),
+                  selectedIcon: Icon(Icons.notifications_rounded),
+                  label: 'Pengumuman',
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -103,7 +151,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 }
 
-// ==================== TAB 1: TAGIHAN, PENGINGAT & PENCATATAN DANA MASUK ====================
+// ==================== TAB 1: TAGIHAN & DANA MASUK (MOCKUP 5) ====================
 class _AdminBillingAndFinanceTab extends StatefulWidget {
   final EstopaStore store;
 
@@ -116,407 +164,556 @@ class _AdminBillingAndFinanceTab extends StatefulWidget {
 
 class _AdminBillingAndFinanceTabState
     extends State<_AdminBillingAndFinanceTab> {
-  String _selectedSourceFilter = 'ALL'; // ALL, BOOKING, ROUTINE
+  String _statusFilter = 'ALL'; // ALL, UNPAID, OVERDUE, PAID
+
+  void _showFinanceBreakdownSheet(BuildContext context) {
+    final store = widget.store;
+    final totalRoom = store.payments.fold(0, (s, p) => s + p.roomCost);
+    final totalWater = store.payments.fold(0, (s, p) => s + p.waterCost);
+    final totalLate = store.payments.fold(0, (s, p) => s + p.lateFee);
+    final bookingIncome = store.payments
+        .where((p) => p.type.toLowerCase().contains('pemesanan'))
+        .fold(0, (s, p) => s + p.totalAmount);
+    final routineIncome = store.payments
+        .where((p) => !p.type.toLowerCase().contains('pemesanan'))
+        .fold(0, (s, p) => s + p.totalAmount);
+    final occupied = store.rooms
+        .where((r) => !r.isTestOneRupiahRoom && r.status == RoomStatus.occupied)
+        .length;
+    final avail = store.availableRooms
+        .where((r) => !r.isTestOneRupiahRoom)
+        .length;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Rincian Sumber Dana Masuk',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: EstopaColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _BreakdownRow(
+                'Total Dana Masuk',
+                AppFormatters.currency(store.totalIncome),
+                bold: true,
+              ),
+              const Divider(height: 18),
+              _BreakdownRow(
+                'Dari Pemesanan Awal',
+                AppFormatters.currency(bookingIncome),
+              ),
+              _BreakdownRow(
+                'Dari Tagihan Rutin',
+                AppFormatters.currency(routineIncome),
+              ),
+              const Divider(height: 18),
+              _BreakdownRow(
+                'Komponen Sewa Kamar',
+                AppFormatters.currency(totalRoom),
+              ),
+              _BreakdownRow(
+                'Komponen Biaya Air',
+                AppFormatters.currency(totalWater),
+              ),
+              if (totalLate > 0)
+                _BreakdownRow(
+                  'Komponen Denda Terlambat',
+                  AppFormatters.currency(totalLate),
+                ),
+              const Divider(height: 18),
+              _BreakdownRow(
+                'Okupansi Kos',
+                '$occupied Terisi • $avail Kosong',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showInvoiceActionSheet(BuildContext context, Invoice inv) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Kamar ${inv.roomNumber} • ${inv.tenantName}',
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: EstopaColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  inv.status == InvoiceStatus.overdue
+                      ? EstopaStatusBadge.danger(inv.statusLabel)
+                      : EstopaStatusBadge.warning(inv.statusLabel),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _BreakdownRow(
+                'Jatuh Tempo',
+                AppFormatters.date(inv.dueDate),
+              ),
+              _BreakdownRow(
+                'Uang Kamar (${inv.selectedMonths} bln)',
+                AppFormatters.currency(inv.roomSubtotal),
+              ),
+              _BreakdownRow(
+                'Uang Air',
+                AppFormatters.currency(inv.waterSubtotal),
+              ),
+              _BreakdownRow(
+                'Uang Admin',
+                AppFormatters.currency(inv.transactionFee),
+              ),
+              if (inv.lateFeeSubtotal > 0)
+                _BreakdownRow(
+                  'Denda (${inv.lateDays} hari)',
+                  AppFormatters.currency(inv.lateFeeSubtotal),
+                ),
+              const Divider(height: 16),
+              _BreakdownRow(
+                'Total Tagihan',
+                AppFormatters.currency(inv.totalAmount),
+                bold: true,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Pengingat terkirim: ${inv.sentReminders.isEmpty ? "Belum ada" : inv.sentReminders.join(", ")}',
+                style: const TextStyle(fontSize: 11.5, color: EstopaColors.muted),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: EstopaColors.successText,
+                  ),
+                  onPressed: () {
+                    widget.store.payInvoice(inv.id);
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Tagihan Kamar ${inv.roomNumber} ditandai Lunas.',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text('Tandai Lunas (Webhook)'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    widget.store.simulateAddLateDay(inv.id);
+                    Navigator.pop(ctx);
+                  },
+                  icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                  label: const Text('Simulasi +1 Hari Terlambat (+Rp50.000)'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    final unpaidList = store.unpaidOrOverdueInvoices;
-    final totalWaterCollected =
-        store.payments.fold(0, (sum, p) => sum + p.waterCost);
-    final totalRoomCollected =
-        store.payments.fold(0, (sum, p) => sum + p.roomCost);
-    final totalLateFeeCollected =
-        store.payments.fold(0, (sum, p) => sum + p.lateFee);
-
-    final bookingPayments = store.payments
-        .where((p) => p.type.toLowerCase().contains('pemesanan'))
+    final unpaidInvoices = store.invoices
+        .where((i) => i.status == InvoiceStatus.unpaid)
         .toList();
-    final routinePayments = store.payments
-        .where((p) => !p.type.toLowerCase().contains('pemesanan'))
+    final overdueInvoices = store.invoices
+        .where((i) => i.status == InvoiceStatus.overdue)
         .toList();
+    final unpaidOrOverdue = store.unpaidOrOverdueInvoices;
+    final payments = store.payments;
 
-    final bookingIncome =
-        bookingPayments.fold(0, (sum, p) => sum + p.totalAmount);
-    final routineIncome =
-        routinePayments.fold(0, (sum, p) => sum + p.totalAmount);
+    final showUnpaid = _statusFilter == 'ALL' || _statusFilter == 'UNPAID';
+    final showOverdue = _statusFilter == 'ALL' || _statusFilter == 'OVERDUE';
+    final showPaid = _statusFilter == 'ALL' || _statusFilter == 'PAID';
 
-    final filteredPayments = store.payments.where((p) {
-      final isBooking = p.type.toLowerCase().contains('pemesanan');
-      if (_selectedSourceFilter == 'BOOKING') return isBooking;
-      if (_selectedSourceFilter == 'ROUTINE') return !isBooking;
-      return true;
-    }).toList();
-
-    final occupiedCount =
-        store.rooms.where((r) => r.status == RoomStatus.occupied).length;
-    final heldCount =
-        store.rooms.where((r) => r.status == RoomStatus.held).length;
-    final availCount = store.availableRooms.length;
+    final visibleInvoices = <Invoice>[
+      if (showOverdue) ...overdueInvoices,
+      if (showUnpaid) ...unpaidInvoices,
+    ];
+    final visiblePayments = showPaid ? payments : <PaymentRecord>[];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
       children: [
-        // Ringkasan Pencatatan Dana Masuk & Sumber Dana (FR-09 & FR-10)
-        Card(
-          elevation: 0,
-          color: Theme.of(context).colorScheme.primaryContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.trending_up, size: 20, color: Color(0xFF0F6B58)),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Rekap Dana Masuk & Sumber Pemasukan Kos',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Total Dana Masuk',
-                        value: AppFormatters.currency(store.totalIncome),
-                        color: Colors.green.shade800,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Dari Pemesanan Baru',
-                        value: AppFormatters.currency(bookingIncome),
-                        color: Colors.teal.shade800,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Dari Tagihan Rutin',
-                        value: AppFormatters.currency(routineIncome),
-                        color: Colors.indigo.shade900,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Komponen Sewa Kamar',
-                        value: AppFormatters.currency(totalRoomCollected),
-                        color: Colors.teal.shade900,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Komponen Biaya Air',
-                        value: AppFormatters.currency(totalWaterCollected),
-                        color: Colors.blue.shade800,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _MetricBox(
-                        label: 'Hunian (39 Kamar)',
-                        value: '$occupiedCount Terisi • $availCount Kosong'
-                            '${heldCount > 0 ? " ($heldCount Hold)" : ""}',
-                        color: Colors.deepPurple.shade800,
-                      ),
-                    ),
-                  ],
-                ),
-                if (totalLateFeeCollected > 0) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Dana Masuk dari Denda Keterlambatan: ${AppFormatters.currency(totalLateFeeCollected)}',
-                    style: const TextStyle(fontSize: 11, color: Colors.black54),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Daftar Penghuni Belum Bayar / Terlambat (FR-07 & FR-05)
+        // 2 Hero Summary Cards berdampingan ala Mockup 5
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(
-                'Daftar Belum Bayar & Terlambat (${unpaidList.length}) - FR-07',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: () {
-                final sent = store.triggerScheduledReminders();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Pengingat terjadwal (H-3/H-2/H-1/Jatuh Tempo/Terlambat) dikirim via Sistem & Email ke $sent penghuni (FR-05).',
+              flex: 12,
+              child: GestureDetector(
+                onTap: () => _showFinanceBreakdownSheet(context),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [EstopaColors.accent, EstopaColors.accentDark],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                );
-              },
-              icon: const Icon(Icons.notifications_active_outlined, size: 16),
-              label: const Text('Kirim Pengingat'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (unpaidList.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Semua tagihan penghuni saat ini sudah Lunas!'),
-            ),
-          )
-        else
-          for (final inv in unpaidList)
-            Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                title: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Kamar ${inv.roomNumber} • ${inv.tenantName}',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Dana Masuk',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          AppFormatters.currency(store.totalIncome),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${payments.length} transaksi lunas',
                         style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: inv.status == InvoiceStatus.overdue
-                            ? Colors.red.shade100
-                            : Colors.orange.shade100,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        inv.statusLabel,
-                        style: TextStyle(
+                          color: Colors.white70,
                           fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: inv.status == InvoiceStatus.overdue
-                              ? Colors.red.shade900
-                              : Colors.orange.shade900,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 4),
-                    Text(
-                      'Jatuh Tempo: ${AppFormatters.date(inv.dueDate)} • Total: ${AppFormatters.currency(inv.totalAmount)}'
-                      '${inv.lateFeeSubtotal > 0 ? " (Termasuk Denda ${AppFormatters.currency(inv.lateFeeSubtotal)})" : ""}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    Text(
-                      'Pengingat terkirim: ${inv.sentReminders.isEmpty ? "-" : inv.sentReminders.join(", ")}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.blueGrey,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => store.simulateAddLateDay(inv.id),
-                          icon: const Icon(Icons.add_alarm, size: 16),
-                          label: const Text('Simulasi +1 Hari Terlambat'),
-                        ),
-                        FilledButton.tonal(
-                          onPressed: () => store.payInvoice(inv.id),
-                          child: const Text('Simulasi Lunas Webhook'),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-
-        const SizedBox(height: 18),
-        const Text(
-          'Pencatatan Dana Masuk & Informasi Asal Dana (FR-09 & FR-10)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: Text('Semua (${store.payments.length})'),
-              selected: _selectedSourceFilter == 'ALL',
-              onSelected: (_) => setState(() => _selectedSourceFilter = 'ALL'),
-            ),
-            ChoiceChip(
-              label: Text('Pemesanan Awal (${bookingPayments.length})'),
-              selected: _selectedSourceFilter == 'BOOKING',
-              onSelected: (_) =>
-                  setState(() => _selectedSourceFilter = 'BOOKING'),
-            ),
-            ChoiceChip(
-              label: Text('Tagihan Rutin (${routinePayments.length})'),
-              selected: _selectedSourceFilter == 'ROUTINE',
-              onSelected: (_) =>
-                  setState(() => _selectedSourceFilter = 'ROUTINE'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (final p in filteredPayments)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => PaymentReceiptDialog.show(context, p),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 9,
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: EstopaColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.green.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.south_west,
-                            color: Colors.green.shade700,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${p.tenantName} • Kamar ${p.roomNumber}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              Text(
-                                'Sumber Dana: ${p.type}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.teal.shade800,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              '+ ${AppFormatters.currency(p.totalAmount)}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: Colors.green.shade800,
-                              ),
-                            ),
-                            Container(
-                              margin: const EdgeInsets.only(top: 2),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.type
-                                        .toLowerCase()
-                                        .contains('pemesanan')
-                                    ? Colors.teal.shade50
-                                    : Colors.indigo.shade50,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                p.type.toLowerCase().contains('pemesanan')
-                                    ? 'PEMESANAN AWAL'
-                                    : 'TAGIHAN RUTIN',
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: p.type
-                                          .toLowerCase()
-                                          .contains('pemesanan')
-                                      ? Colors.teal.shade900
-                                      : Colors.indigo.shade900,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    const Text(
+                      'Belum Bayar',
+                      style: TextStyle(
+                        color: EstopaColors.muted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    const Divider(height: 16),
+                    const SizedBox(height: 8),
                     Text(
-                      'Rincian Asal Dana: Sewa Kamar (${p.months} bln) ${AppFormatters.currency(p.roomCost)} + Air ${AppFormatters.currency(p.waterCost)} + Biaya Transaksi ${AppFormatters.currency(p.transactionFee)}'
-                      '${p.lateFee > 0 ? " + Denda ${AppFormatters.currency(p.lateFee)}" : ""}',
+                      '${unpaidOrOverdue.length} kamar',
                       style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.black87,
+                        color: EstopaColors.textPrimary,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Waktu Masuk: ${AppFormatters.dateTime(p.paidAt)} • Order ID: ${p.gatewayReference}',
+                    Text(
+                      overdueInvoices.isEmpty
+                          ? 'Tidak ada telat'
+                          : '${overdueInvoices.length} terlambat',
+                      style: TextStyle(
+                        color: overdueInvoices.isEmpty
+                            ? EstopaColors.muted
+                            : EstopaColors.dangerText,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Baris aksi cepat rapi (Rincian Kas & Kirim Pengingat)
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _showFinanceBreakdownSheet(context),
+                icon: const Icon(Icons.pie_chart_outline_rounded, size: 16),
+                label: const Text('Rincian Kas', style: TextStyle(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  final sent = store.triggerScheduledReminders();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Pengingat terjadwal dikirim via Sistem & Email ke $sent penghuni.',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                label: const Text(
+                  'Kirim Pengingat',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // Pill Filter Status ala Mockup 5: Semua, Belum Bayar, Terlambat, Lunas
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              EstopaFilterPill(
+                label: 'Semua',
+                selected: _statusFilter == 'ALL',
+                onTap: () => setState(() => _statusFilter = 'ALL'),
+              ),
+              const SizedBox(width: 8),
+              EstopaFilterPill(
+                label: 'Belum Bayar (${unpaidInvoices.length})',
+                selected: _statusFilter == 'UNPAID',
+                onTap: () => setState(() => _statusFilter = 'UNPAID'),
+              ),
+              const SizedBox(width: 8),
+              EstopaFilterPill(
+                label: 'Terlambat (${overdueInvoices.length})',
+                selected: _statusFilter == 'OVERDUE',
+                onTap: () => setState(() => _statusFilter = 'OVERDUE'),
+              ),
+              const SizedBox(width: 8),
+              EstopaFilterPill(
+                label: 'Lunas (${payments.length})',
+                selected: _statusFilter == 'PAID',
+                onTap: () => setState(() => _statusFilter = 'PAID'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        if (visibleInvoices.isEmpty && visiblePayments.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(
+                child: Text(
+                  'Tidak ada data pada filter ini.',
+                  style: TextStyle(color: EstopaColors.muted),
+                ),
+              ),
+            ),
+          ),
+
+        // Daftar Tagihan Belum Bayar & Terlambat (Kartu rapi ala Mockup 5)
+        for (final inv in visibleInvoices)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _showInvoiceActionSheet(context, inv),
+              child: Padding(
+                padding: const EdgeInsets.all(13),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: EstopaColors.surface,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        inv.roomNumber.split(' ').first,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: EstopaColors.accent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            inv.tenantName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.black54,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: EstopaColors.textPrimary,
                             ),
                           ),
+                          const SizedBox(height: 3),
+                          Text(
+                            inv.status == InvoiceStatus.overdue
+                                ? 'Terlambat ${inv.lateDays} hari • denda ${AppFormatters.currency(inv.lateFeeSubtotal)}'
+                                : 'Jatuh tempo ${AppFormatters.date(inv.dueDate)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: EstopaColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          AppFormatters.currency(inv.totalAmount),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            color: EstopaColors.textPrimary,
+                          ),
                         ),
-                        const Icon(
-                          Icons.receipt_long_outlined,
-                          size: 16,
-                          color: Colors.black45,
+                        const SizedBox(height: 4),
+                        inv.status == InvoiceStatus.overdue
+                            ? EstopaStatusBadge.danger('Terlambat')
+                            : EstopaStatusBadge.warning('Belum Bayar'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // Daftar Pembayaran Lunas (Kartu rapi ala Mockup 5)
+        for (final p in visiblePayments)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => PaymentReceiptDialog.show(context, p),
+              child: Padding(
+                padding: const EdgeInsets.all(13),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: EstopaColors.surface,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        p.roomNumber.split(' ').first,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: EstopaColors.accent,
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p.tenantName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: EstopaColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Dibayar via QRIS • ${p.type}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: EstopaColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          AppFormatters.currency(p.totalAmount),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            color: EstopaColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        EstopaStatusBadge.success('Lunas'),
                       ],
                     ),
                   ],
@@ -529,39 +726,34 @@ class _AdminBillingAndFinanceTabState
   }
 }
 
-class _MetricBox extends StatelessWidget {
+class _BreakdownRow extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final bool bold;
 
-  const _MetricBox({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
+  const _BreakdownRow(this.label, this.value, {this.bold = false});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: Colors.black54),
+            style: TextStyle(
+              fontSize: bold ? 13.5 : 12.5,
+              color: bold ? EstopaColors.textPrimary : EstopaColors.muted,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
-          const SizedBox(height: 4),
           Text(
             value,
             style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-              color: color,
+              fontSize: bold ? 15 : 13,
+              color: bold ? EstopaColors.accent : EstopaColors.textPrimary,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
             ),
           ),
         ],
@@ -570,7 +762,7 @@ class _MetricBox extends StatelessWidget {
   }
 }
 
-// ==================== TAB 2: KELOLA PENGHUNI & 39 KAMAR (FR-18 s.d. FR-22) ====================
+// ==================== TAB 2: PENGHUNI, CALON MASUK & KAMAR ====================
 class _AdminTenantsAndRoomsTab extends StatefulWidget {
   final EstopaStore store;
 
@@ -603,67 +795,82 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
     final parentPhoneCtrl = TextEditingController();
     final ktpCtrl = TextEditingController();
     final pwdCtrl = TextEditingController(text: 'password123');
-    int monthsPaid = 1;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Tambah Penghuni Baru / Lama (FR-19)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: selectedRoomId,
-                  decoration: const InputDecoration(labelText: 'Pilih Kamar Kosong'),
-                  items: availRooms
-                      .map(
-                        (r) => DropdownMenuItem(
-                          value: r.id,
-                          child: Text(
-                            'Kamar ${r.number} (${r.genderLabel} - ${AppFormatters.currency(r.pricePerMonth)})',
+          title: const Text('Tambah Penghuni'),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedRoomId,
+                    decoration: const InputDecoration(
+                      labelText: 'Pilih Kamar Kosong',
+                    ),
+                    items: availRooms
+                        .map(
+                          (r) => DropdownMenuItem(
+                            value: r.id,
+                            child: Text(
+                              'Kamar ${r.number} (${r.genderLabel} - ${AppFormatters.currency(r.pricePerMonth)})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => selectedRoomId = v);
-                  },
-                ),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-                ),
-                TextField(
-                  controller: phoneCtrl,
-                  decoration: const InputDecoration(labelText: 'Nomor HP'),
-                ),
-                TextField(
-                  controller: emailCtrl,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                ),
-                TextField(
-                  controller: ktpCtrl,
-                  decoration: const InputDecoration(labelText: 'NIK KTP'),
-                ),
-                TextField(
-                  controller: addressCtrl,
-                  decoration: const InputDecoration(labelText: 'Alamat Asal'),
-                ),
-                TextField(
-                  controller: parentNameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Orang Tua'),
-                ),
-                TextField(
-                  controller: parentPhoneCtrl,
-                  decoration: const InputDecoration(labelText: 'HP Orang Tua'),
-                ),
-                TextField(
-                  controller: pwdCtrl,
-                  decoration: const InputDecoration(labelText: 'Password Awal'),
-                ),
-              ],
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedRoomId = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: phoneCtrl,
+                    decoration: const InputDecoration(labelText: 'Nomor HP'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: emailCtrl,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: ktpCtrl,
+                    decoration: const InputDecoration(labelText: 'NIK KTP'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(labelText: 'Alamat Asal'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: parentNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Orang Tua',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: parentPhoneCtrl,
+                    decoration: const InputDecoration(labelText: 'HP Orang Tua'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: pwdCtrl,
+                    decoration: const InputDecoration(labelText: 'Password Awal'),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -687,13 +894,15 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   parentName: parentNameCtrl.text,
                   parentPhone: parentPhoneCtrl.text,
                   password: pwdCtrl.text,
-                  ktpNumber: ktpCtrl.text.isEmpty ? '1271000000000001' : ktpCtrl.text,
+                  ktpNumber: ktpCtrl.text.isEmpty
+                      ? '1271000000000001'
+                      : ktpCtrl.text,
                   roomId: selectedRoomId,
-                  monthsPaid: monthsPaid,
+                  monthsPaid: 1,
                 );
                 Navigator.pop(ctx);
               },
-              child: const Text('Simpan & Aktifkan Akun'),
+              child: const Text('Simpan & Aktifkan'),
             ),
           ],
         ),
@@ -764,23 +973,24 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.blue.shade200),
+        color: EstopaColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: EstopaColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Row(
             children: [
-              Icon(Icons.badge, size: 18, color: Colors.indigo),
+              Icon(Icons.badge_outlined, size: 18, color: EstopaColors.accent),
               SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Dokumen KTP Tersimpan (Hanya Admin - NFR-03)',
+                  'Dokumen KTP Tersimpan (Hanya Admin)',
                   style: TextStyle(
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                     fontSize: 12,
+                    color: EstopaColors.textPrimary,
                   ),
                 ),
               ),
@@ -789,28 +999,24 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           const SizedBox(height: 6),
           Text(
             'NIK: $ktpNumber\nFile: $ktpFileName\nPersetujuan Privasi: ${consentAccepted ? "Disetujui" : "Belum disetujui"}',
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(
+              fontSize: 12,
+              color: EstopaColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 8),
           if (bytes != null) ...[
             GestureDetector(
-              onTap: () => _showFullScreenKtp(
-                context,
-                bytes,
-                ownerName,
-                ktpNumber,
-              ),
+              onTap: () =>
+                  _showFullScreenKtp(context, bytes, ownerName, ktpNumber),
               child: Stack(
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                     child: SizedBox(
                       height: 170,
                       width: 280,
-                      child: Image.memory(
-                        bytes,
-                        fit: BoxFit.cover,
-                      ),
+                      child: Image.memory(bytes, fit: BoxFit.cover),
                     ),
                   ),
                   Positioned(
@@ -822,7 +1028,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black54,
+                        color: EstopaColors.textPrimary.withValues(alpha: 0.72),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: const Row(
@@ -845,13 +1051,12 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.amber.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.amber.shade200),
+                color: EstopaColors.warningBg,
+                borderRadius: BorderRadius.circular(10),
               ),
               child: const Text(
                 'Foto KTP belum berupa gambar (berasal dari data awal atau pemesanan tanpa lampiran gambar).',
-                style: TextStyle(fontSize: 11, color: Colors.black87),
+                style: TextStyle(fontSize: 11, color: EstopaColors.textPrimary),
               ),
             ),
         ],
@@ -866,12 +1071,12 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 115,
+            width: 112,
             child: Text(
               label,
               style: const TextStyle(
                 fontSize: 12,
-                color: Colors.black54,
+                color: EstopaColors.muted,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -879,7 +1084,11 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: EstopaColors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -902,40 +1111,40 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           width: 320,
           child: SingleChildScrollView(
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildKtpPreviewSection(
-                context,
-                ownerName: hold.fullName,
-                ktpNumber: hold.ktpNumber,
-                ktpFileName: hold.ktpFileName,
-                consentAccepted: hold.ktpConsent,
-                ktpImageBase64: hold.ktpImageBase64,
-              ),
-              const SizedBox(height: 12),
-              _buildDetailInfoRow('Status Pesanan', statusLabel),
-              _buildDetailInfoRow('Kamar Pilihan', 'Kamar ${hold.roomNumber}'),
-              _buildDetailInfoRow('Durasi Sewa', '${hold.months} Bulan'),
-              _buildDetailInfoRow(
-                'Total Tagihan',
-                AppFormatters.currency(hold.totalAmount),
-              ),
-              const Divider(height: 16),
-              _buildDetailInfoRow('Nama Lengkap', hold.fullName),
-              _buildDetailInfoRow('Nomor HP / WA', hold.phone),
-              _buildDetailInfoRow('Email', hold.email),
-              _buildDetailInfoRow('Alamat Asal', hold.originAddress),
-              _buildDetailInfoRow('Nama Orang Tua', hold.parentName),
-              _buildDetailInfoRow('No. HP Orang Tua', hold.parentPhone),
-              _buildDetailInfoRow('NIK KTP', hold.ktpNumber),
-              _buildDetailInfoRow(
-                'Waktu Masuk Data',
-                AppFormatters.dateTime(hold.createdAt),
-              ),
-            ],
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildKtpPreviewSection(
+                  context,
+                  ownerName: hold.fullName,
+                  ktpNumber: hold.ktpNumber,
+                  ktpFileName: hold.ktpFileName,
+                  consentAccepted: hold.ktpConsent,
+                  ktpImageBase64: hold.ktpImageBase64,
+                ),
+                const SizedBox(height: 12),
+                _buildDetailInfoRow('Status Pesanan', statusLabel),
+                _buildDetailInfoRow('Kamar Pilihan', 'Kamar ${hold.roomNumber}'),
+                _buildDetailInfoRow('Durasi Sewa', '${hold.months} Bulan'),
+                _buildDetailInfoRow(
+                  'Total Tagihan',
+                  AppFormatters.currency(hold.totalAmount),
+                ),
+                const Divider(height: 16),
+                _buildDetailInfoRow('Nama Lengkap', hold.fullName),
+                _buildDetailInfoRow('Nomor HP / WA', hold.phone),
+                _buildDetailInfoRow('Email', hold.email),
+                _buildDetailInfoRow('Alamat Asal', hold.originAddress),
+                _buildDetailInfoRow('Nama Orang Tua', hold.parentName),
+                _buildDetailInfoRow('No. HP Orang Tua', hold.parentPhone),
+                _buildDetailInfoRow('NIK KTP', hold.ktpNumber),
+                _buildDetailInfoRow(
+                  'Waktu Masuk Data',
+                  AppFormatters.dateTime(hold.createdAt),
+                ),
+              ],
+            ),
           ),
-        ),
         ),
         actions: [
           TextButton(
@@ -965,112 +1174,119 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           width: 320,
           child: SingleChildScrollView(
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Kartu KTP yang hanya bisa diakses Admin (NFR-03)
-              _buildKtpPreviewSection(
-                context,
-                ownerName: tenant.fullName,
-                ktpNumber: tenant.ktpNumber,
-                ktpFileName: tenant.ktpFileName,
-                consentAccepted: tenant.ktpConsentAccepted,
-                ktpImageBase64: tenant.ktpImageBase64,
-              ),
-              const SizedBox(height: 8),
-              _buildDetailInfoRow(
-                'Kamar',
-                'Kamar ${tenant.roomNumberSnapshot} (${tenant.isActive ? "Aktif" : "Nonaktif"})',
-              ),
-              _buildDetailInfoRow(
-                'Periode Sewa',
-                '${AppFormatters.date(tenant.leaseStartDate)} s.d. ${AppFormatters.date(tenant.leaseEndDate)}',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-              ),
-              TextField(
-                controller: phoneCtrl,
-                decoration: const InputDecoration(labelText: 'Nomor HP'),
-              ),
-              TextField(
-                controller: emailCtrl,
-                decoration: const InputDecoration(labelText: 'Email'),
-              ),
-              TextField(
-                controller: ktpCtrl,
-                decoration: const InputDecoration(labelText: 'NIK KTP'),
-              ),
-              TextField(
-                controller: addressCtrl,
-                decoration: const InputDecoration(labelText: 'Alamat Asal'),
-              ),
-              TextField(
-                controller: parentNameCtrl,
-                decoration: const InputDecoration(labelText: 'Nama Orang Tua'),
-              ),
-              TextField(
-                controller: parentPhoneCtrl,
-                decoration: const InputDecoration(labelText: 'HP Orang Tua'),
-              ),
-              const Divider(height: 24),
-              const Text(
-                'Reset Kata Sandi Penghuni (FR-22)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: newPwdCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Password baru...',
-                        isDense: true,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildKtpPreviewSection(
+                  context,
+                  ownerName: tenant.fullName,
+                  ktpNumber: tenant.ktpNumber,
+                  ktpFileName: tenant.ktpFileName,
+                  consentAccepted: tenant.ktpConsentAccepted,
+                  ktpImageBase64: tenant.ktpImageBase64,
+                ),
+                const SizedBox(height: 10),
+                _buildDetailInfoRow(
+                  'Kamar',
+                  'Kamar ${tenant.roomNumberSnapshot} (${tenant.isActive ? "Aktif" : "Nonaktif"})',
+                ),
+                _buildDetailInfoRow(
+                  'Periode Sewa',
+                  '${AppFormatters.date(tenant.leaseStartDate)} s.d. ${AppFormatters.date(tenant.leaseEndDate)}',
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  decoration: const InputDecoration(labelText: 'Nomor HP'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: emailCtrl,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: ktpCtrl,
+                  decoration: const InputDecoration(labelText: 'NIK KTP'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: addressCtrl,
+                  decoration: const InputDecoration(labelText: 'Alamat Asal'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: parentNameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nama Orang Tua'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: parentPhoneCtrl,
+                  decoration: const InputDecoration(labelText: 'HP Orang Tua'),
+                ),
+                const Divider(height: 22),
+                const Text(
+                  'Reset Kata Sandi Penghuni',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: newPwdCtrl,
+                        decoration: const InputDecoration(
+                          hintText: 'Password baru...',
+                          isDense: true,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () {
-                      if (newPwdCtrl.text.trim().length < 4) return;
-                      widget.store.resetTenantPassword(
-                        tenant.id,
-                        newPwdCtrl.text.trim(),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Password penghuni berhasil direset!'),
-                        ),
-                      );
-                    },
-                    child: const Text('Reset Password'),
-                  ),
-                ],
-              ),
-            ],
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () {
+                        if (newPwdCtrl.text.trim().length < 4) return;
+                        widget.store.resetTenantPassword(
+                          tenant.id,
+                          newPwdCtrl.text.trim(),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Password penghuni berhasil direset!'),
+                          ),
+                        );
+                      },
+                      child: const Text('Reset'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
         ),
         actions: [
           if (tenant.isActive && tenant.roomId != null)
             TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              style: TextButton.styleFrom(
+                foregroundColor: EstopaColors.dangerText,
+              ),
               onPressed: () {
                 widget.store.vacateRoom(tenant.roomId!);
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
-                      'Kamar dikosongkan & akun penghuni otomatis dinonaktifkan (FR-21). Riwayat tetap tersimpan (NFR-07).',
+                      'Kamar dikosongkan & akun penghuni dinonaktifkan. Riwayat tetap tersimpan.',
                     ),
                   ),
                 );
               },
               icon: const Icon(Icons.meeting_room_outlined, size: 16),
-              label: const Text('Kosongkan Kamar (FR-21)'),
+              label: const Text('Kosongkan Kamar'),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1090,7 +1306,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
               );
               Navigator.pop(ctx);
             },
-            child: const Text('Simpan Perubahan'),
+            child: const Text('Simpan'),
           ),
         ],
       ),
@@ -1108,76 +1324,71 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Kelola Kamar ${room.number} (FR-20)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: numCtrl,
-                  decoration: const InputDecoration(labelText: 'Nomor Kamar'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int>(
-                  initialValue: floor,
-                  decoration: const InputDecoration(labelText: 'Lantai'),
-                  items: [1, 2, 3, 4]
-                      .map(
-                        (f) => DropdownMenuItem(
-                          value: f,
-                          child: Text('Lantai $f'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => floor = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<RoomGender>(
-                  initialValue: gender,
-                  decoration: const InputDecoration(labelText: 'Jenis Kamar'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: RoomGender.putri,
-                      child: Text('Putri'),
-                    ),
-                    DropdownMenuItem(
-                      value: RoomGender.putra,
-                      child: Text('Putra'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => gender = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: priceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Harga per Bulan (Rp)'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: facCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Fasilitas (pisahkan dengan koma)',
+          title: Text('Kelola Kamar ${room.number}'),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: numCtrl,
+                    decoration: const InputDecoration(labelText: 'Nomor Kamar'),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: floor,
+                    decoration: const InputDecoration(labelText: 'Lantai'),
+                    items: [1, 2, 3, 4]
+                        .map(
+                          (f) => DropdownMenuItem(
+                            value: f,
+                            child: Text('Lantai $f'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => floor = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<RoomGender>(
+                    initialValue: gender,
+                    decoration: const InputDecoration(labelText: 'Jenis Kos'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: RoomGender.putri,
+                        child: Text('Putri'),
+                      ),
+                      DropdownMenuItem(
+                        value: RoomGender.putra,
+                        child: Text('Putra'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => gender = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Harga Sewa / Bulan (Rp)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: facCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Fasilitas (pisahkan dengan koma)',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
-            if (room.status == RoomStatus.occupied)
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                onPressed: () {
-                  widget.store.vacateRoom(room.id);
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Kosongkan Kamar (FR-21)'),
-              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Batal'),
@@ -1230,62 +1441,99 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
           t.ktpNumber.contains(q);
     }).toList();
 
+    final filteredRooms = widget.store.rooms.where((r) {
+      if (q.isEmpty) return true;
+      return r.number.toLowerCase().contains(q) ||
+          r.facilities.any((f) => f.toLowerCase().contains(q));
+    }).toList();
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
           child: Row(
             children: [
-              Expanded(
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      icon: Icon(Icons.people, size: 16),
-                      label: Text('Penghuni'),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      icon: Icon(Icons.meeting_room, size: 16),
-                      label: Text('39 Kamar'),
-                    ),
-                  ],
-                  selected: {_showRoomsView},
-                  onSelectionChanged: (s) =>
-                      setState(() => _showRoomsView = s.first),
-                ),
+              EstopaFilterPill(
+                label: 'Penghuni',
+                selected: !_showRoomsView,
+                icon: Icons.people_outline_rounded,
+                onTap: () => setState(() => _showRoomsView = false),
               ),
-              if (!_showRoomsView) ...[
-                const SizedBox(width: 8),
+              const SizedBox(width: 8),
+              EstopaFilterPill(
+                label: 'Daftar Kamar',
+                selected: _showRoomsView,
+                icon: Icons.meeting_room_outlined,
+                onTap: () => setState(() => _showRoomsView = true),
+              ),
+              const Spacer(),
+              if (!_showRoomsView)
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
                   onPressed: () => _showAddTenantModal(context),
-                  icon: const Icon(Icons.person_add, size: 16),
-                  label: const Text('Tambah'),
+                  icon: const Icon(Icons.person_add_rounded, size: 16),
+                  label: const Text('Tambah', style: TextStyle(fontSize: 12.5)),
                 ),
-              ],
             ],
           ),
         ),
-        if (!_showRoomsView) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: TextField(
-              onChanged: (v) => setState(() => _searchQuery = v),
-              decoration: const InputDecoration(
-                hintText: 'Cari nama penghuni, nomor kamar, atau HP (FR-19)...',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
-                border: OutlineInputBorder(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+          child: TextField(
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: _showRoomsView
+                  ? 'Cari nomor kamar atau fasilitas...'
+                  : 'Cari nama, kamar, HP, atau NIK...',
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: EstopaColors.muted,
+              ),
+              filled: true,
+              fillColor: EstopaColors.surface,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+                borderSide: const BorderSide(
+                  color: EstopaColors.accent,
+                  width: 1.4,
+                ),
               ),
             ),
           ),
+        ),
+        if (!_showRoomsView)
           Expanded(
             child: (filteredHolds.isEmpty && filteredTenants.isEmpty)
                 ? const Center(
-                    child: Text('Tidak ada data calon penghuni / penghuni.'),
+                    child: Text(
+                      'Tidak ada data calon penghuni / penghuni.',
+                      style: TextStyle(color: EstopaColors.muted),
+                    ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                     children: [
                       if (filteredHolds.isNotEmpty) ...[
                         Padding(
@@ -1293,16 +1541,17 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                           child: Row(
                             children: [
                               const Icon(
-                                Icons.pending_actions_outlined,
-                                size: 18,
-                                color: Colors.orange,
+                                Icons.pending_actions_rounded,
+                                size: 17,
+                                color: EstopaColors.accent,
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 'Calon Penghuni Masuk (${filteredHolds.length})',
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: EstopaColors.textPrimary,
                                 ),
                               ),
                             ],
@@ -1313,37 +1562,75 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                           final hasKtpImg =
                               _decodeKtpBytes(h.ktpImageBase64) != null;
                           return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            color: Colors.orange.shade50,
-                            child: ListTile(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side: const BorderSide(
+                                color: EstopaColors.accent,
+                                width: 1.1,
+                              ),
+                            ),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(18),
                               onTap: () =>
                                   _showBookingHoldDetailDialog(context, h),
-                              leading: CircleAvatar(
-                                backgroundColor: Colors.orange.shade200,
-                                child: Text(roomTag),
-                              ),
-                              title: Text(
-                                h.fullName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text(
-                                'Calon Kamar ${h.roomNumber} (${h.months} bln) • HP: ${h.phone}\nEmail: ${h.email}\nNIK: ${h.ktpNumber} • ${hasKtpImg ? "Foto KTP ada" : "KTP: ${h.ktpFileName}"}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              isThreeLine: true,
-                              trailing: Chip(
-                                backgroundColor: Colors.orange.shade100,
-                                label: const Text(
-                                  'Menunggu Bayar',
-                                  style: TextStyle(fontSize: 11),
+                              child: Padding(
+                                padding: const EdgeInsets.all(13),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 46,
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: EstopaColors.warningBg,
+                                        borderRadius: BorderRadius.circular(13),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        roomTag,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: EstopaColors.accent,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            h.fullName,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14,
+                                              color: EstopaColors.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${h.phone} • ${h.months} bln • ${hasKtpImg ? "Foto KTP ada" : "KTP terlampir"}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: EstopaColors.muted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    EstopaStatusBadge.warning('Menunggu'),
+                                  ],
                                 ),
                               ),
                             ),
                           );
                         }),
-                        const Divider(height: 24),
+                        const SizedBox(height: 10),
                       ],
                       if (filteredTenants.isNotEmpty) ...[
                         Padding(
@@ -1351,8 +1638,9 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                           child: Text(
                             'Penghuni Terdaftar & Alumni (${filteredTenants.length})',
                             style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: EstopaColors.textPrimary,
                             ),
                           ),
                         ),
@@ -1362,31 +1650,68 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                           final hasKtpImg =
                               _decodeKtpBytes(t.ktpImageBase64) != null;
                           return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(18),
                               onTap: () =>
                                   _showTenantDetailAndActions(context, t),
-                              leading: CircleAvatar(
-                                backgroundColor: t.isActive
-                                    ? Colors.indigo.shade100
-                                    : Colors.grey.shade300,
-                                child: Text(roomTag),
-                              ),
-                              title: Text(
-                                t.fullName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text(
-                                'Kamar ${t.roomNumberSnapshot} • HP: ${t.phone} • Email: ${t.email}\nOrtu: ${t.parentName} (${t.parentPhone})\nNIK: ${t.ktpNumber} • ${hasKtpImg ? "Foto KTP tersimpan" : "File: ${t.ktpFileName}"}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              isThreeLine: true,
-                              trailing: Chip(
-                                label: Text(
-                                  t.isActive ? 'Aktif' : 'Nonaktif',
-                                  style: const TextStyle(fontSize: 11),
+                              child: Padding(
+                                padding: const EdgeInsets.all(13),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 46,
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: EstopaColors.surface,
+                                        borderRadius: BorderRadius.circular(13),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        roomTag,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: t.isActive
+                                              ? EstopaColors.accent
+                                              : EstopaColors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            t.fullName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14,
+                                              color: EstopaColors.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${t.phone} • ${hasKtpImg ? "Foto KTP tersimpan" : "NIK ${t.ktpNumber}"}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: EstopaColors.muted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    t.isActive
+                                        ? EstopaStatusBadge.success('Aktif')
+                                        : EstopaStatusBadge.neutral('Nonaktif'),
+                                  ],
                                 ),
                               ),
                             ),
@@ -1395,53 +1720,76 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                       ],
                     ],
                   ),
-          ),
-        ] else
+          )
+        else
           Expanded(
             child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: widget.store.rooms.length,
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+              itemCount: filteredRooms.length,
               itemBuilder: (context, idx) {
-                final r = widget.store.rooms[idx];
+                final r = filteredRooms[idx];
+                final badge = r.status == RoomStatus.available
+                    ? EstopaStatusBadge.success('Kosong')
+                    : (r.status == RoomStatus.held
+                        ? EstopaStatusBadge.warning('Ditahan')
+                        : EstopaStatusBadge.neutral('Terisi'));
                 return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
                     onTap: () => _showEditRoomDialog(context, r),
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.asset(
-                        r.effectivePhotoAsset,
-                        width: 56,
-                        height: 56,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          width: 56,
-                          height: 56,
-                          color: Colors.grey.shade200,
-                          alignment: Alignment.center,
-                          child: const Icon(Icons.bed_outlined),
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      'Kamar ${r.number} (Lantai ${r.floor} • ${r.genderLabel})',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      '${AppFormatters.currency(r.pricePerMonth)}/bln • ${r.facilities.join(", ")}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Chip(
-                          label: Text(
-                            r.statusLabel,
-                            style: const TextStyle(fontSize: 11),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.asset(
+                              r.effectivePhotoAsset,
+                              width: 58,
+                              height: 58,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                width: 58,
+                                height: 58,
+                                color: EstopaColors.surface,
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.apartment_rounded,
+                                  color: EstopaColors.accent,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const Icon(Icons.edit_outlined, size: 18),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Kamar ${r.number} • Lt. ${r.floor} (${r.genderLabel})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                    color: EstopaColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${AppFormatters.currency(r.pricePerMonth)}/bln • ${r.isLargeRoom ? "Besar" : "Kecil"}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: EstopaColors.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          badge,
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -1453,7 +1801,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
   }
 }
 
-// ==================== TAB 3: KELOLA KELUHAN (FR-24 & FR-25) ====================
+// ==================== TAB 3: KELOLA KELUHAN ====================
 class _AdminComplaintsTab extends StatelessWidget {
   final EstopaStore store;
 
@@ -1467,7 +1815,7 @@ class _AdminComplaintsTab extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Tindak Lanjut Keluhan Kamar ${cmp.roomNumber}'),
+          title: Text('Tindak Lanjut Kamar ${cmp.roomNumber}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1498,7 +1846,6 @@ class _AdminComplaintsTab extends StatelessWidget {
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Catatan Admin / Progres Perbaikan',
-                  border: OutlineInputBorder(),
                 ),
               ),
             ],
@@ -1529,57 +1876,104 @@ class _AdminComplaintsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = store.complaints;
 
+    if (list.isEmpty) {
+      return const Center(
+        child: Text(
+          'Belum ada keluhan masuk.',
+          style: TextStyle(color: EstopaColors.muted),
+        ),
+      );
+    }
+
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
       itemCount: list.length,
       itemBuilder: (context, idx) {
         final cmp = list[idx];
+        final badge = cmp.status == ComplaintStatus.resolved
+            ? EstopaStatusBadge.success(cmp.statusLabel)
+            : (cmp.status == ComplaintStatus.inProgress
+                ? EstopaStatusBadge.warning(cmp.statusLabel)
+                : EstopaStatusBadge.danger(cmp.statusLabel));
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
             onTap: () => _showUpdateStatusDialog(context, cmp),
-            title: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    'Kamar ${cmp.roomNumber} • ${cmp.category}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Chip(
-                  label: Text(
-                    cmp.statusLabel,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              ],
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Pelapor: ${cmp.tenantName}'),
-                const SizedBox(height: 4),
-                Text(cmp.description),
-                if (cmp.adminNote != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: EstopaColors.surface,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    alignment: Alignment.center,
                     child: Text(
-                      'Tindak Lanjut: ${cmp.adminNote}',
-                      style: TextStyle(
-                        color: Colors.indigo.shade700,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
+                      cmp.roomNumber.split(' ').first,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: EstopaColors.accent,
                       ),
                     ),
                   ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Ketuk untuk ubah status (Masuk / Diproses / Selesai)',
-                  style: TextStyle(fontSize: 11, color: Colors.black54),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                cmp.category,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                  color: EstopaColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            badge,
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Pelapor: ${cmp.tenantName}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: EstopaColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          cmp.description,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: EstopaColors.textPrimary,
+                          ),
+                        ),
+                        if (cmp.adminNote != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Tindak lanjut: ${cmp.adminNote}',
+                              style: const TextStyle(
+                                color: EstopaColors.accent,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1588,7 +1982,7 @@ class _AdminComplaintsTab extends StatelessWidget {
   }
 }
 
-// ==================== TAB 4: PENGUMUMAN & NOTIFIKASI ADMIN (FR-26 s.d. FR-28) ====================
+// ==================== TAB 4: PENGUMUMAN & NOTIFIKASI ADMIN ====================
 class _AdminAnnouncementsAndNotifTab extends StatefulWidget {
   final EstopaStore store;
 
@@ -1623,9 +2017,7 @@ class _AdminAnnouncementsAndNotifTabState
     _contentCtrl.clear();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          'Pengumuman diterbitkan & notifikasi dikirim ke seluruh penghuni aktif (FR-26, FR-27).',
-        ),
+        content: Text('Pengumuman diterbitkan ke seluruh penghuni aktif.'),
       ),
     );
   }
@@ -1639,29 +2031,27 @@ class _AdminAnnouncementsAndNotifTabState
         .toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
       children: [
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Buat Pengumuman ke Seluruh Penghuni (FR-26 & FR-27)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  'Buat Pengumuman Baru',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: EstopaColors.textPrimary,
+                  ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 TextField(
                   controller: _titleCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Judul Pengumuman',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1670,16 +2060,15 @@ class _AdminAnnouncementsAndNotifTabState
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Isi Pengumuman',
-                    border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerRight,
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: _publishAnnouncement,
-                    icon: const Icon(Icons.send, size: 16),
-                    label: const Text('Kirim Pengumuman & Notifikasi'),
+                    icon: const Icon(Icons.send_rounded, size: 16),
+                    label: const Text('Kirim ke Seluruh Penghuni'),
                   ),
                 ),
               ],
@@ -1688,55 +2077,106 @@ class _AdminAnnouncementsAndNotifTabState
         ),
         const SizedBox(height: 18),
         const Text(
-          'Daftar Pengumuman & Status Dibaca Penghuni (FR-28)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          'Pengumuman Terkirim',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+            color: EstopaColors.textPrimary,
+          ),
         ),
         const SizedBox(height: 8),
         for (final ann in widget.store.announcements)
           Card(
             margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              title: Text(
-                ann.title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Column(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 4),
-                  Text(ann.content),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          ann.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: EstopaColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      EstopaStatusBadge.success(
+                        '${ann.readByTenantIds.length}/$activeTenantsCount dibaca',
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Text(
-                    'Dibaca oleh ${ann.readByTenantIds.length} dari $activeTenantsCount penghuni aktif • ${AppFormatters.dateTime(ann.createdAt)}',
-                    style: TextStyle(
+                    ann.content,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: EstopaColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    AppFormatters.dateTime(ann.createdAt),
+                    style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.green.shade800,
+                      color: EstopaColors.muted,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        const Text(
-          'Notifikasi Sistem Masuk (Admin)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        const SizedBox(height: 8),
-        for (final n in adminNotifs)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              dense: true,
-              leading: const Icon(Icons.notifications_outlined),
-              title: Text(
-                n.title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text('${n.message} (${AppFormatters.dateTime(n.createdAt)})'),
+        if (adminNotifs.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Notifikasi Sistem Masuk',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+              color: EstopaColors.textPrimary,
             ),
           ),
+          const SizedBox(height: 8),
+          for (final n in adminNotifs)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: EstopaColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_none_rounded,
+                    size: 18,
+                    color: EstopaColors.accent,
+                  ),
+                ),
+                title: Text(
+                  n.title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: EstopaColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  '${n.message} (${AppFormatters.dateTime(n.createdAt)})',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: EstopaColors.muted,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }

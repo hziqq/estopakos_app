@@ -2,13 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:postgres/postgres.dart';
 
-/// Konfigurasi koneksi PostgreSQL (pgAdmin 4) untuk Estopa Kos.
+/// Konfigurasi koneksi PostgreSQL (Lokal pgAdmin 4 maupun Cloud Neon/Supabase/Render).
 class EstopaDbConfig {
   final String host;
   final int port;
   final String database;
   final String username;
   final String password;
+  final bool useSsl;
 
   const EstopaDbConfig({
     required this.host,
@@ -16,6 +17,7 @@ class EstopaDbConfig {
     required this.database,
     required this.username,
     required this.password,
+    this.useSsl = false,
   });
 
   factory EstopaDbConfig.fromEnv() {
@@ -38,15 +40,56 @@ class EstopaDbConfig {
     }
 
     String readKey(String key, String fallback) {
-      return Platform.environment[key] ?? envMap[key] ?? fallback;
+      final fromEnv = Platform.environment[key];
+      if (fromEnv != null && fromEnv.trim().isNotEmpty) return fromEnv.trim();
+      final fromFile = envMap[key];
+      if (fromFile != null && fromFile.trim().isNotEmpty) {
+        return fromFile.trim();
+      }
+      return fallback;
     }
 
+    // Prioritaskan DATABASE_URL (standar cloud PostgreSQL: Neon, Supabase, Render, Railway)
+    final dbUrl = readKey('DATABASE_URL', '');
+    if (dbUrl.isNotEmpty) {
+      final uri = Uri.parse(dbUrl);
+      final userInfo = uri.userInfo;
+      final colonIdx = userInfo.indexOf(':');
+      final rawUser = colonIdx >= 0 ? userInfo.substring(0, colonIdx) : userInfo;
+      final rawPass = colonIdx >= 0 ? userInfo.substring(colonIdx + 1) : '';
+      final dbName = uri.path.startsWith('/') ? uri.path.substring(1) : uri.path;
+      final sslParam = (uri.queryParameters['sslmode'] ?? '').toLowerCase();
+      final isLocalHost = uri.host == 'localhost' || uri.host == '127.0.0.1';
+      final pgSslEnv = readKey('PG_SSL', '').toLowerCase();
+      final useSsl = pgSslEnv == 'true' ||
+          sslParam == 'require' ||
+          sslParam == 'verify-full' ||
+          sslParam == 'verify-ca' ||
+          (!isLocalHost && sslParam != 'disable' && pgSslEnv != 'false');
+
+      return EstopaDbConfig(
+        host: uri.host,
+        port: uri.hasPort ? uri.port : 5432,
+        database: dbName.isEmpty ? 'postgres' : dbName,
+        username: Uri.decodeComponent(rawUser),
+        password: Uri.decodeComponent(rawPass),
+        useSsl: useSsl,
+      );
+    }
+
+    final host = readKey('PG_HOST', 'localhost');
+    final isLocalHost = host == 'localhost' || host == '127.0.0.1';
+    final pgSslEnv = readKey('PG_SSL', '').toLowerCase();
+    final useSsl =
+        pgSslEnv == 'true' || (!isLocalHost && pgSslEnv != 'false');
+
     return EstopaDbConfig(
-      host: readKey('PG_HOST', 'localhost'),
+      host: host,
       port: int.tryParse(readKey('PG_PORT', '5432')) ?? 5432,
       database: readKey('PG_DB', 'estopa_kos'),
       username: readKey('PG_USER', 'postgre'),
       password: readKey('PG_PASSWORD', 'admin'),
+      useSsl: useSsl,
     );
   }
 }
@@ -95,52 +138,60 @@ class EstopaDatabase {
     EstopaDbConfig config, {
     bool reset = false,
   }) async {
-    final candidateUsers = <String>[
-      config.username,
-      if (config.username.toLowerCase() == 'postgre') 'postgres',
-      if (config.username.toLowerCase() == 'postgres') 'postgre',
-    ];
+    final sslMode = config.useSsl ? SslMode.require : SslMode.disable;
+    final isLocalHost =
+        config.host == 'localhost' || config.host == '127.0.0.1';
 
     String activeUser = config.username;
-    Connection? adminConn;
-    Object? lastAuthError;
 
-    for (final u in candidateUsers) {
-      try {
-        adminConn = await Connection.open(
-          Endpoint(
-            host: config.host,
-            port: config.port,
-            database: 'postgres',
-            username: u,
-            password: config.password,
-          ),
-          settings: const ConnectionSettings(sslMode: SslMode.disable),
-        );
-        activeUser = u;
-        break;
-      } catch (e) {
-        lastAuthError = e;
-      }
-    }
+    // Hanya lakukan auto-CREATE DATABASE saat terhubung ke PostgreSQL lokal
+    if (isLocalHost && !config.useSsl) {
+      final candidateUsers = <String>[
+        config.username,
+        if (config.username.toLowerCase() == 'postgre') 'postgres',
+        if (config.username.toLowerCase() == 'postgres') 'postgre',
+      ];
 
-    if (adminConn != null) {
-      try {
-        final dbCheck = await adminConn.execute(
-          Sql.named('SELECT 1 FROM pg_database WHERE datname = @db'),
-          parameters: {'db': config.database},
-        );
-        if (dbCheck.isEmpty) {
-          await adminConn.execute('CREATE DATABASE "${config.database}"');
-          stdout.writeln(
-            '[DB] Database "${config.database}" otomatis dibuat di PostgreSQL.',
+      Connection? adminConn;
+      Object? lastAuthError;
+
+      for (final u in candidateUsers) {
+        try {
+          adminConn = await Connection.open(
+            Endpoint(
+              host: config.host,
+              port: config.port,
+              database: 'postgres',
+              username: u,
+              password: config.password,
+            ),
+            settings: ConnectionSettings(sslMode: sslMode),
           );
+          activeUser = u;
+          break;
+        } catch (e) {
+          lastAuthError = e;
         }
-      } finally {
-        await adminConn.close();
       }
-    } else if (lastAuthError != null) {
-      stderr.writeln('[DB WARN] Gagal cek DB postgres: $lastAuthError');
+
+      if (adminConn != null) {
+        try {
+          final dbCheck = await adminConn.execute(
+            Sql.named('SELECT 1 FROM pg_database WHERE datname = @db'),
+            parameters: {'db': config.database},
+          );
+          if (dbCheck.isEmpty) {
+            await adminConn.execute('CREATE DATABASE "${config.database}"');
+            stdout.writeln(
+              '[DB] Database "${config.database}" otomatis dibuat di PostgreSQL.',
+            );
+          }
+        } finally {
+          await adminConn.close();
+        }
+      } else if (lastAuthError != null) {
+        stderr.writeln('[DB WARN] Gagal cek DB postgres: $lastAuthError');
+      }
     }
 
     final resolvedConfig = EstopaDbConfig(
@@ -149,6 +200,7 @@ class EstopaDatabase {
       database: config.database,
       username: activeUser,
       password: config.password,
+      useSsl: config.useSsl,
     );
 
     final conn = await Connection.open(
@@ -159,7 +211,7 @@ class EstopaDatabase {
         username: resolvedConfig.username,
         password: resolvedConfig.password,
       ),
-      settings: const ConnectionSettings(sslMode: SslMode.disable),
+      settings: ConnectionSettings(sslMode: sslMode),
     );
 
     final db = EstopaDatabase._(conn, resolvedConfig);
@@ -498,6 +550,26 @@ class EstopaDatabase {
       END
       WHERE url_foto IS NULL OR url_foto = ''
     ''');
+
+    // Pastikan kamar khusus uji coba Payment Gateway QRIS Rp1 tersedia
+    await conn.execute(
+      Sql.named('''
+        INSERT INTO kamar (
+          id, nomor_kamar, lantai, tipe, harga_per_bulan, fasilitas, url_foto, status
+        ) VALUES (
+          @id::uuid, 'UJI-1', 1, 'putri', 1, @fac::jsonb, 'assets/images/kamar_kecil.jpg', 'tersedia'
+        )
+        ON CONFLICT (nomor_kamar) DO NOTHING
+      '''),
+      parameters: {
+        'id': ensureUuid('RM-UJI-1'),
+        'fac': jsonEncode([
+          'Mode Uji QRIS Rp1',
+          'Tanpa Biaya Air/Admin',
+          'Kamar Kecil',
+        ]),
+      },
+    );
 
     // Trigger diperbarui_pada untuk semua tabel yang punya kolomnya
     const tabelBerTrigger = [
