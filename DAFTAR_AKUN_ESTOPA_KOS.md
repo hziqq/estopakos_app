@@ -7,24 +7,7 @@
 
 ---
 
-## 2. Daftar Akun Penghuni (`@gmail.com`)
-Semua akun penghuni di bawah ini menggunakan kata sandi bawaan: **`password123`**
 
-| ID Penghuni | Nama Lengkap | Kamar | Email Login | Nomor HP Login | Kata Sandi | Status Akun & Tagihan |
-|---|---|---|---|---|---|---|
-| `TNT-001` | Nadia Salsabila Siregar | **2** (Lt. 1 • Kecil AC Rp1,3jt) | `nadia@gmail.com` | `081260001111` | `password123` | **Aktif** — Tagihan Belum Bayar (Jatuh Tempo H-2) |
-| `TNT-003` | Kevin Immanuel Simanjuntak | **24** (Lt. 3 • Kecil Kipas Rp900rb) | `kevin@gmail.com` | `081260003333` | `password123` | **Aktif** — Tagihan Sudah Lunas (Sewa 3 Bulan) |
-| `TNT-004` | Dinda Maharani Nasution | **12** (Sudah Keluar) | `dinda@gmail.com` | `081260004444` | `password123` | **Nonaktif** — Uji blokir login penghuni keluar (FR-21) |
-| `TNT-100` | Penghuni Kamar 3 | **3** (Lt. 1 • Kecil Kipas Rp900rb) | `kamar3@gmail.com` | `081269990000` | `password123` | **Aktif** |
-| `TNT-101` | Penghuni Kamar 7 | **7** (Lt. 1 • Kecil Kipas Rp900rb) | `kamar7@gmail.com` | `081269990001` | `password123` | **Aktif** |
-| `TNT-103` | Penghuni Kamar 15 | **15** (Lt. 2 • Kecil AC Rp1,3jt) | `kamar15@gmail.com` | `081269990003` | `password123` | **Aktif** |
-| `TNT-104` | Penghuni Kamar 17 | **17** (Lt. 2 • Besar AC Rp1,5jt) | `kamar17@gmail.com` | `081269990004` | `password123` | **Aktif** |
-| `TNT-105` | Penghuni Kamar 25 | **25** (Lt. 3 • Kecil AC Rp1,3jt) | `kamar25@gmail.com` | `081269990005` | `password123` | **Aktif** |
-| `TNT-106` | Penghuni Kamar 29 | **29** (Lt. 3 • Besar AC Rp1,5jt) | `kamar29@gmail.com` | `081269990006` | `password123` | **Aktif** |
-| `TNT-107` | Penghuni Kamar 35 | **35** (Lt. 4 • Besar AC Rp1,5jt) | `kamar35@gmail.com` | `081269990007` | `password123` | **Aktif** |
-| `TNT-108` | Penghuni Kamar 36 | **36** (Lt. 4 • Besar AC Rp1,5jt) | `kamar36@gmail.com` | `081269990008` | `password123` | **Aktif** |
-
----
 
 ## 3. Daftar 13 Tabel Database PostgreSQL (`estopa_kos`) — Skema UUID & RBAC Bahasa Indonesia
 Di **pgAdmin 4** (`Databases` -> `estopa_kos` -> `Schemas` -> `public` -> `Tables`), seluruh tabel menggunakan `UUID` dan RBAC (`akun` & `peran_akun`) tanpa tabel pengeluaran:
