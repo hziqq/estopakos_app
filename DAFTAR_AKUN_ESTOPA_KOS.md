@@ -9,7 +9,7 @@
 
 
 
-## 3. Daftar 13 Tabel Database PostgreSQL (`estopa_kos`) — Skema UUID & RBAC Bahasa Indonesia
+## 2. Daftar 13 Tabel Database PostgreSQL (`estopa_kos`) — Skema UUID & RBAC Bahasa Indonesia
 Di **pgAdmin 4** (`Databases` -> `estopa_kos` -> `Schemas` -> `public` -> `Tables`), seluruh tabel menggunakan `UUID` dan RBAC (`akun` & `peran_akun`) tanpa tabel pengeluaran:
 
 1. **`akun`** — Satu-satunya tempat penyimpanan kredensial (`id`, `email`, `no_hp`, `password_hash`, `aktif`, `dibuat_pada`, `diperbarui_pada`)
