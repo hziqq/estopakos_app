@@ -429,25 +429,6 @@ class EstopaStore extends ChangeNotifier {
         ),
       );
     }
-
-    // Kamar khusus pengujian Payment Gateway Duitku QRIS nominal murni Rp1
-    _rooms.insert(
-      0,
-      Room(
-        id: 'RM-UJI-1',
-        number: 'UJI-1',
-        floor: 1,
-        pricePerMonth: 1,
-        facilities: [
-          'Mode Uji QRIS Rp1',
-          'Tanpa Biaya Air/Admin',
-          'Kamar Kecil',
-        ],
-        gender: RoomGender.putri,
-        photoUrl: 'assets/images/kamar_kecil.jpg',
-        status: RoomStatus.available,
-      ),
-    );
   }
 
   void _occupyRoom(String roomId, String tenantId) {

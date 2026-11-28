@@ -39,20 +39,10 @@ void main() {
 
     test('FR-12 s.d. FR-16 + Uji Kasus Batas: Tahan 20m, Pemesanan Ganda, Webhook Ganda', () {
       final store = EstopaStore();
-      expect(store.rooms.where((r) => !r.isTestOneRupiahRoom).length, 39);
-      final testRp1Room = store.rooms.firstWhere((r) => r.number == 'UJI-1');
-      expect(testRp1Room.isTestOneRupiahRoom, isTrue);
-      expect(
-        CostConstants.calculateTotal(
-          roomPricePerMonth: testRp1Room.pricePerMonth,
-          months: 1,
-        ),
-        1,
-      );
+      expect(store.rooms.length, 39);
+      expect(store.rooms.where((r) => r.number == 'UJI-1'), isEmpty);
 
-      final targetRoom = store.availableRooms.firstWhere(
-        (r) => !r.isTestOneRupiahRoom,
-      );
+      final targetRoom = store.availableRooms.first;
       final hold = store.createBookingHold(
         room: targetRoom,
         months: 1,
@@ -134,8 +124,8 @@ void main() {
       expect(store.payments, isEmpty);
       expect(store.complaints, isEmpty);
       expect(store.announcements, isEmpty);
-      expect(store.rooms.length, 40);
-      expect(store.availableRooms.length, 40);
+      expect(store.rooms.length, 39);
+      expect(store.availableRooms.length, 39);
     });
 
     test('FR-21 & NFR-07: Kosongkan kamar menonaktifkan akun tapi menjaga riwayat', () {
@@ -327,12 +317,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(myInv.lateDays, 1);
 
-      // Tekan Buat QR Tagihan -> tagihan & riwayat tetap tampil dan QR muncul
+      // Tekan Buat QR Tagihan -> tagihan & riwayat tetap tampil dan QR muncul (tanpa tombol simulasi sandbox)
       await tester.tap(find.text('Buat QR Tagihan (Berlaku 24 Jam)'));
       await tester.pumpAndSettle();
       expect(find.text('Belum ada tagihan.'), findsNothing);
       expect(find.text('Belum ada riwayat pembayaran.'), findsNothing);
-      expect(find.text('Simulasi Bayar Lunas (Webhook)'), findsOneWidget);
+      expect(find.text('Simulasi Bayar Lunas (Webhook)'), findsNothing);
+      expect(find.text('DUITKU QRIS'), findsOneWidget);
     },
   );
 

@@ -23,72 +23,6 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
   String _searchQuery = '';
   bool _sortCheapestFirst = true;
 
-  void _showDbConfigDialog() {
-    final urlCtrl = TextEditingController(text: widget.store.backendUrl);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Koneksi Backend PostgreSQL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.store.isBackendConnected
-                  ? 'Status: Terhubung ke Server PostgreSQL'
-                  : 'Status: Mode Offline Lokal (Server belum aktif / tidak terjangkau)',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: widget.store.isBackendConnected
-                    ? EstopaColors.successText
-                    : EstopaColors.warningText,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'URL API Backend',
-                hintText: 'https://estopakos-app.onrender.com/api',
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Online (Render + Neon): https://estopakos-app.onrender.com/api\nLokal ADB: http://127.0.0.1:8080/api\nHP Fisik (Wi-Fi): http://192.168.1.60:8080/api',
-              style: TextStyle(fontSize: 11, color: EstopaColors.muted),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
-          ),
-          FilledButton.icon(
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final ok = await widget.store.syncFromBackend(urlCtrl.text);
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text(
-                    ok
-                        ? 'Berhasil terhubung & sinkron dengan PostgreSQL!'
-                        : 'Gagal terhubung ke server (${widget.store.lastSyncError ?? "cek backend/server.dart"}).',
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.sync, size: 16),
-            label: const Text('Hubungkan & Sinkron'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -124,62 +58,49 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
         return Scaffold(
           backgroundColor: EstopaColors.background,
           body: SafeArea(
-            child: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Header hangat ala mockup Cream Mocha
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Estopa Kos',
-                                    style: TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w800,
-                                      color: EstopaColors.textPrimary,
-                                      letterSpacing: -0.4,
+            child: RefreshIndicator(
+              color: EstopaColors.accent,
+              onRefresh: () async {
+                await widget.store.syncFromBackend();
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Header hangat ala mockup Cream Mocha
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Estopa Kos',
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w800,
+                                        color: EstopaColors.textPrimary,
+                                        letterSpacing: -0.4,
+                                      ),
                                     ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Sei Padang, Medan Baru',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: EstopaColors.muted,
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Sei Padang, Medan Baru',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: EstopaColors.muted,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: widget.store.isBackendConnected
-                                  ? 'PostgreSQL Terhubung'
-                                  : 'Pengaturan Server PostgreSQL',
-                              onPressed: _showDbConfigDialog,
-                              style: IconButton.styleFrom(
-                                backgroundColor: EstopaColors.surface,
-                              ),
-                              icon: Icon(
-                                widget.store.isBackendConnected
-                                    ? Icons.cloud_done_rounded
-                                    : Icons.cloud_off_rounded,
-                                size: 19,
-                                color: widget.store.isBackendConnected
-                                    ? EstopaColors.successText
-                                    : EstopaColors.muted,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton(
+                              FilledButton(
                               style: FilledButton.styleFrom(
                                 backgroundColor: EstopaColors.accent,
                                 foregroundColor: Colors.white,
@@ -558,6 +479,7 @@ class _PublicHomeScreenState extends State<PublicHomeScreen> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -736,9 +658,8 @@ class _RoomCard extends StatelessWidget {
             ? EstopaStatusBadge.warning('Ditahan')
             : EstopaStatusBadge.neutral('Terisi'));
 
-    final typeSubtitle = room.isTestOneRupiahRoom
-        ? 'Uji QRIS Duitku • Total Murni Rp1'
-        : '${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"} • ${room.facilities.contains("AC") ? "AC" : "Kipas"} • Lt. ${room.floor} (${room.genderLabel})';
+    final typeSubtitle =
+        '${room.isLargeRoom ? "Kamar Besar" : "Kamar Kecil"} • ${room.facilities.contains("AC") ? "AC" : "Kipas"} • Lt. ${room.floor} (${room.genderLabel})';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -750,52 +671,25 @@ class _RoomCard extends StatelessWidget {
           child: Row(
             children: [
               // Thumbnail foto kamar asli bergaya rounded Cream Mocha
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.asset(
-                      room.effectivePhotoAsset,
-                      width: 84,
-                      height: 84,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 84,
-                        height: 84,
-                        color: EstopaColors.surface,
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.apartment_rounded,
-                          color: EstopaColors.accent,
-                          size: 32,
-                        ),
-                      ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset(
+                  room.effectivePhotoAsset,
+                  width: 84,
+                  height: 84,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 84,
+                    height: 84,
+                    color: EstopaColors.surface,
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.apartment_rounded,
+                      color: EstopaColors.accent,
+                      size: 32,
                     ),
                   ),
-                  if (room.isTestOneRupiahRoom)
-                    Positioned(
-                      left: 5,
-                      bottom: 5,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: EstopaColors.accent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          'UJI Rp1',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(

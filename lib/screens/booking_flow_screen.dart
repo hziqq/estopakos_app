@@ -792,7 +792,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
         _duitkuReference = res['reference']?.toString();
         _duitkuOrderId = res['merchantOrderId']?.toString();
         _duitkuStatusNote =
-            'Terhubung ke Duitku ${(res['environment'] ?? 'sandbox').toString().toUpperCase()} (${res['merchantCode'] ?? 'DS38707'})';
+            'Terhubung ke Payment Gateway Duitku (${res['merchantCode'] ?? 'Duitku'})';
       } else {
         _duitkuStatusNote =
             (res?['statusMessage'] as String?) ??
@@ -1254,7 +1254,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Panel Pembayaran Langsung Duitku.com (Sandbox)
+            // Panel Pembayaran Langsung Duitku.com
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(14),
@@ -1276,7 +1276,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       const SizedBox(width: 6),
                       const Expanded(
                         child: Text(
-                          'Payment Gateway Duitku.com (Sandbox)',
+                          'Payment Gateway Duitku',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
@@ -1294,7 +1294,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                   const SizedBox(height: 6),
                   Text(
                     _isLoadingDuitku
-                        ? 'Menghubungi Duitku Sandbox untuk membuat QRIS...'
+                        ? 'Menghubungi Duitku untuk membuat QRIS...'
                         : (_duitkuStatusNote ??
                             'Siap melakukan pembayaran melalui Duitku.'),
                     style: const TextStyle(fontSize: 12, color: Colors.black87),
@@ -1318,7 +1318,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       child: FilledButton.icon(
                         onPressed: _openDuitkuPaymentPage,
                         icon: const Icon(Icons.open_in_new, size: 18),
-                        label: const Text('Buka Halaman Bayar Duitku (Sandbox)'),
+                        label: const Text('Buka Halaman Bayar Duitku'),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1371,9 +1371,7 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       value: AppFormatters.currency(hold.roomSubtotal),
                     ),
                     _PriceRow(
-                      label: hold.isTestOneRupiah
-                          ? 'Biaya Air (Mode Uji Rp1)'
-                          : 'Biaya Air (Rp35.000 × ${hold.months})',
+                      label: 'Biaya Air (Rp35.000 × ${hold.months})',
                       value: AppFormatters.currency(hold.waterSubtotal),
                     ),
                     _PriceRow(
@@ -1388,73 +1386,6 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                     ),
                   ],
                 ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Panel Simulator Sandbox Payment Gateway untuk Demo
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: EstopaColors.card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: EstopaColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.science_outlined,
-                        size: 18,
-                        color: EstopaColors.muted,
-                      ),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Simulator Webhook Payment Gateway (Sandbox)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: EstopaColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: EstopaColors.successText,
-                      ),
-                      onPressed: _handleSuccessWebhook,
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text(
-                        'Simulasi Webhook: Pembayaran Berhasil',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: EstopaColors.dangerText,
-                      ),
-                      onPressed: () {
-                        _timer?.cancel();
-                        _handleExpired();
-                      },
-                      icon: const Icon(Icons.timer_off_outlined),
-                      label: const Text(
-                        'Simulasi Waktu 20 Menit Habis / Kedaluwarsa',
-                      ),
-                    ),
-                  ),
-                ],
               ),
             ),
           ],

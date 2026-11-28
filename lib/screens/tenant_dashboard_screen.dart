@@ -691,27 +691,6 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: EstopaColors.successText,
-                      ),
-                      onPressed: () {
-                        store.payInvoice(invoice.id);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Pembayaran berhasil! Status otomatis Lunas & tagihan berikutnya terjadwal.',
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.check_circle_outline, size: 18),
-                      label: const Text('Simulasi Bayar Lunas (Webhook)'),
-                    ),
-                  ),
                 ],
               ],
             ),

@@ -558,26 +558,6 @@ class EstopaDatabase {
       WHERE url_foto IS NULL OR url_foto = ''
     ''');
 
-    // Pastikan kamar khusus uji coba Payment Gateway QRIS Rp1 tersedia
-    await conn.execute(
-      Sql.named('''
-        INSERT INTO kamar (
-          id, nomor_kamar, lantai, tipe, harga_per_bulan, fasilitas, url_foto, status
-        ) VALUES (
-          @id::uuid, 'UJI-1', 1, 'putri', 1, @fac::jsonb, 'assets/images/kamar_kecil.jpg', 'tersedia'
-        )
-        ON CONFLICT (nomor_kamar) DO NOTHING
-      '''),
-      parameters: {
-        'id': ensureUuid('RM-UJI-1'),
-        'fac': jsonEncode([
-          'Mode Uji QRIS Rp1',
-          'Tanpa Biaya Air/Admin',
-          'Kamar Kecil',
-        ]),
-      },
-    );
-
     // Trigger diperbarui_pada untuk semua tabel yang punya kolomnya
     const tabelBerTrigger = [
       'akun',
