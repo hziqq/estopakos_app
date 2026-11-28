@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 /// Client HTTP REST API untuk komunikasi aplikasi Flutter dengan Backend PostgreSQL Estopa Kos
 /// (mendukung server Cloud HTTPS seperti Render/Railway maupun server lokal LAN/ADB).
 class EstopaApiClient {
-  /// Isi URL backend online Anda di sini setelah deploy ke Render (mis. 'https://estopa-kos-api.onrender.com/api'),
-  /// atau jalankan flutter run --dart-define=API_BASE_URL=https://estopa-kos-api.onrender.com/api
+  /// URL backend online default di Render.com (terhubung ke Neon Cloud PostgreSQL).
+  /// Bisa di-override saat build/run via: --dart-define=API_BASE_URL=https://...
   static const String defaultCloudBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://estopakos-app.onrender.com/api',
   );
 
   String baseUrl;
@@ -19,7 +19,7 @@ class EstopaApiClient {
     ..connectionTimeout = const Duration(seconds: 2);
 
   final HttpClient _cloudHttpClient = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 25);
+    ..connectionTimeout = const Duration(seconds: 60);
 
   EstopaApiClient({String? baseUrl})
       : baseUrl = _normalizeBaseUrl(baseUrl ?? _defaultBaseUrl());
@@ -126,7 +126,7 @@ class EstopaApiClient {
     final isCloud = targetBaseUrl.startsWith('https://');
     final client = isCloud ? _cloudHttpClient : _localHttpClient;
     final timeout =
-        isCloud ? const Duration(seconds: 35) : const Duration(seconds: 3);
+        isCloud ? const Duration(seconds: 65) : const Duration(seconds: 3);
 
     final uri = Uri.parse('$targetBaseUrl$path');
     final request = await client.openUrl(method, uri);

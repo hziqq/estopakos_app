@@ -57,6 +57,7 @@ class EstopaStore extends ChangeNotifier {
 
   bool _isBackendConnected = false;
   String? _lastSyncError;
+  int _localIdSeq = 0;
 
   EstopaStore() {
     _seedInitialData();
@@ -1173,9 +1174,10 @@ class EstopaStore extends ChangeNotifier {
     required int monthsPaid,
   }) {
     final now = DateTime.now();
+    final seq = ++_localIdSeq;
     final room = _rooms.firstWhere((r) => r.id == roomId);
     final tenantId =
-        'TNT-${now.microsecondsSinceEpoch.toString().substring(9)}';
+        'TNT-${now.microsecondsSinceEpoch.toString().substring(9)}-$seq';
 
     final tenant = Tenant(
       id: tenantId,
@@ -1204,7 +1206,7 @@ class EstopaStore extends ChangeNotifier {
     _invoices.insert(
       0,
       Invoice(
-        id: 'INV-${now.microsecondsSinceEpoch.toString().substring(8)}',
+        id: 'INV-${now.microsecondsSinceEpoch.toString().substring(8)}-$seq',
         tenantId: tenant.id,
         tenantName: tenant.fullName,
         roomNumber: room.number,
