@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../state/estopa_store.dart';
@@ -6,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/qris_box.dart';
 import '../widgets/receipt_dialog.dart';
+import 'public_home_screen.dart';
 
 class TenantDashboardScreen extends StatefulWidget {
   final EstopaStore store;
@@ -35,9 +39,15 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
                   const Text('Sesi berakhir atau akun telah dinonaktifkan.'),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: () {
-                      widget.store.logout();
-                      Navigator.popUntil(context, (r) => r.isFirst);
+                    onPressed: () async {
+                      await widget.store.logout();
+                      if (!context.mounted) return;
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(
+                          builder: (_) => PublicHomeScreen(store: widget.store),
+                        ),
+                        (_) => false,
+                      );
                     },
                     child: const Text('Kembali ke Beranda'),
                   ),
@@ -93,9 +103,15 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
                     backgroundColor: EstopaColors.surface,
                     foregroundColor: EstopaColors.textPrimary,
                   ),
-                  onPressed: () {
-                    widget.store.logout();
-                    Navigator.popUntil(context, (route) => route.isFirst);
+                  onPressed: () async {
+                    await widget.store.logout();
+                    if (!context.mounted) return;
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => PublicHomeScreen(store: widget.store),
+                      ),
+                      (_) => false,
+                    );
                   },
                   icon: const Icon(Icons.logout_rounded, size: 19),
                 ),
@@ -768,7 +784,9 @@ class _TenantComplaintsTab extends StatefulWidget {
 class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
   String _selectedCategory = 'Air / Kamar Mandi';
   final _descCtrl = TextEditingController();
+  final ImagePicker _imagePicker = ImagePicker();
   String? _photoName;
+  Uint8List? _photoBytes;
 
   final _categories = const [
     'Air / Kamar Mandi',
@@ -786,6 +804,78 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
     super.dispose();
   }
 
+  Future<void> _pickComplaintPhoto(ImageSource source) async {
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1000,
+        imageQuality: 72,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      final cleanName = picked.name.trim().isNotEmpty
+          ? picked.name.trim()
+          : 'keluhan_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      setState(() {
+        _photoName = cleanName;
+        _photoBytes = bytes;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal membuka ${source == ImageSource.camera ? "kamera" : "galeri"}: $e',
+          ),
+        ),
+      );
+    }
+  }
+
+  Uint8List? _decodePhotoBytes(String? rawBase64) {
+    if (rawBase64 == null || rawBase64.trim().isEmpty) return null;
+    try {
+      var raw = rawBase64.trim();
+      final commaIdx = raw.indexOf(',');
+      if (raw.startsWith('data:') && commaIdx != -1) {
+        raw = raw.substring(commaIdx + 1);
+      }
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _showFullScreenPhoto(BuildContext context, Uint8List bytes, String title) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: Text(title, style: const TextStyle(fontSize: 14)),
+              automaticallyImplyLeading: false,
+              actions: [
+                IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Flexible(
+              child: InteractiveViewer(
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _submitComplaint() {
     if (_descCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -798,11 +888,16 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
       category: _selectedCategory,
       description: _descCtrl.text,
       attachmentName: _photoName,
+      attachmentImageBase64:
+          _photoBytes == null ? null : base64Encode(_photoBytes!),
     );
     _descCtrl.clear();
-    setState(() => _photoName = null);
+    setState(() {
+      _photoName = null;
+      _photoBytes = null;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Keluhan berhasil dikirim ke Admin.')),
+      const SnackBar(content: Text('Keluhan & bukti foto berhasil dikirim ke Admin.')),
     );
   }
 
@@ -852,32 +947,95 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                const Text(
+                  'Bukti Foto Keluhan (Opsional)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: EstopaColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _photoName =
-                              'keluhan_kamar_${widget.tenant.roomNumberSnapshot}.jpg';
-                        });
-                      },
-                      icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                      label: Text(
-                        _photoName == null
-                            ? 'Lampirkan Foto'
-                            : _photoName!,
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _pickComplaintPhoto(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                        label: const Text('Buka Kamera'),
                       ),
                     ),
-                    FilledButton.icon(
-                      onPressed: _submitComplaint,
-                      icon: const Icon(Icons.send_rounded, size: 16),
-                      label: const Text('Kirim Keluhan'),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _pickComplaintPhoto(ImageSource.gallery),
+                        icon:
+                            const Icon(Icons.photo_library_outlined, size: 17),
+                        label: const Text('Dari Galeri'),
+                      ),
                     ),
                   ],
+                ),
+                if (_photoBytes != null) ...[
+                  const SizedBox(height: 10),
+                  Stack(
+                    children: [
+                      GestureDetector(
+                        onTap: () => _showFullScreenPhoto(
+                          context,
+                          _photoBytes!,
+                          _photoName ?? 'Pratinjau Foto Keluhan',
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(
+                            _photoBytes!,
+                            height: 160,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black54,
+                            foregroundColor: Colors.white,
+                          ),
+                          tooltip: 'Hapus Foto',
+                          onPressed: () => setState(() {
+                            _photoName = null;
+                            _photoBytes = null;
+                          }),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_photoName != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'File: $_photoName',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: EstopaColors.muted,
+                        ),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _submitComplaint,
+                    icon: const Icon(Icons.send_rounded, size: 16),
+                    label: const Text('Kirim Keluhan'),
+                  ),
                 ),
               ],
             ),
@@ -899,83 +1057,110 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
             style: TextStyle(color: EstopaColors.muted),
           )
         else
-          for (final cmp in myComplaints)
-            Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          for (final cmp in myComplaints) ...[
+            Builder(
+              builder: (context) {
+                final cmpPhotoBytes =
+                    _decodePhotoBytes(cmp.attachmentImageBase64);
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            cmp.category,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: EstopaColors.textPrimary,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                cmp.category,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: EstopaColors.textPrimary,
+                                ),
+                              ),
                             ),
+                            cmp.status == ComplaintStatus.resolved
+                                ? EstopaStatusBadge.success(cmp.statusLabel)
+                                : (cmp.status == ComplaintStatus.inProgress
+                                    ? EstopaStatusBadge.warning(cmp.statusLabel)
+                                    : EstopaStatusBadge.danger(
+                                        cmp.statusLabel,
+                                      )),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          cmp.description,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: EstopaColors.textPrimary,
                           ),
                         ),
-                        cmp.status == ComplaintStatus.resolved
-                            ? EstopaStatusBadge.success(cmp.statusLabel)
-                            : (cmp.status == ComplaintStatus.inProgress
-                                ? EstopaStatusBadge.warning(cmp.statusLabel)
-                                : EstopaStatusBadge.danger(cmp.statusLabel)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      cmp.description,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: EstopaColors.textPrimary,
-                      ),
-                    ),
-                    if (cmp.attachmentName != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          'Lampiran: ${cmp.attachmentName}',
+                        if (cmpPhotoBytes != null) ...[
+                          const SizedBox(height: 8),
+                          GestureDetector(
+                            onTap: () => _showFullScreenPhoto(
+                              context,
+                              cmpPhotoBytes,
+                              cmp.attachmentName ?? 'Bukti Foto Keluhan',
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                cmpPhotoBytes,
+                                height: 145,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                        ] else if (cmp.attachmentName != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Lampiran: ${cmp.attachmentName}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: EstopaColors.muted,
+                              ),
+                            ),
+                          ),
+                        if (cmp.adminNote != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: EstopaColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'Tanggapan Admin: ${cmp.adminNote}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: EstopaColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Text(
+                          AppFormatters.dateTime(cmp.createdAt),
                           style: const TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             color: EstopaColors.muted,
                           ),
                         ),
-                      ),
-                    if (cmp.adminNote != null) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: EstopaColors.surface,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          'Tanggapan Admin: ${cmp.adminNote}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: EstopaColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Text(
-                      AppFormatters.dateTime(cmp.createdAt),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: EstopaColors.muted,
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
+          ],
       ],
     );
   }

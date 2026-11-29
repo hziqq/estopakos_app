@@ -298,6 +298,7 @@ class Complaint {
   final String category;
   final String description;
   final String? attachmentName;
+  final String? attachmentImageBase64;
   final DateTime createdAt;
   ComplaintStatus status;
   String? adminNote;
@@ -310,6 +311,7 @@ class Complaint {
     required this.category,
     required this.description,
     this.attachmentName,
+    this.attachmentImageBase64,
     required this.createdAt,
     this.status = ComplaintStatus.submitted,
     this.adminNote,

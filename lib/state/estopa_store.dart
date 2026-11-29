@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 import '../utils/formatters.dart';
@@ -18,16 +20,20 @@ class LoginResult {
 }
 
 class EstopaStore extends ChangeNotifier {
-  // Admin credentials
+  // Identitas Admin (kata sandi asli tidak disimpan plaintext di kode client)
   static const String adminUsername = 'admin';
   static const String adminEmail = 'haziqalfareza06@gmail.com';
   static const String adminPhone = '08116001234';
-  static const String adminPassword = 'admin123';
-  static final String _adminPasswordHash =
-      PasswordSecurity.hashPassword(adminPassword);
+  static const String _adminPasswordHash =
+      r'sha256$d83b44988fa9e2488944b38d842e9af8';
+
+  static const String _prefAuthToken = 'estopa_auth_token_v1';
+  static const String _prefAuthRole = 'estopa_auth_role_v1';
+  static const String _prefAuthTenant = 'estopa_auth_tenant_v1';
 
   UserRole? _currentUserRole;
   Tenant? _currentTenant;
+  Future<void>? _pendingBookingSync;
 
   final List<Room> _rooms = [];
   final List<Tenant> _tenants = [];
@@ -89,6 +95,7 @@ class EstopaStore extends ChangeNotifier {
   void _applyBootstrapPayload(Map<String, dynamic> data) {
     final roomsJson = (data['rooms'] as List?) ?? [];
     if (roomsJson.isEmpty) return;
+    final scope = (data['scope'] as String?) ?? 'admin';
 
     _rooms
       ..clear()
@@ -113,29 +120,16 @@ class EstopaStore extends ChangeNotifier {
         );
       }));
 
+    // Untuk scope publik, hanya perbarui daftar kamar (pertahankan hold lokal di perangkat ini)
+    if (scope == 'public') {
+      _bookingHolds.removeWhere((h) => h.isExpired || h.isPaid);
+      return;
+    }
+
     _tenants
       ..clear()
       ..addAll(((data['tenants'] as List?) ?? []).map((e) {
-        final m = e as Map<String, dynamic>;
-        return Tenant(
-          id: m['id'] as String,
-          fullName: m['fullName'] as String,
-          phone: m['phone'] as String,
-          email: m['email'] as String,
-          originAddress: m['originAddress'] as String,
-          parentName: m['parentName'] as String,
-          parentPhone: m['parentPhone'] as String,
-          password: m['password'] as String,
-          ktpNumber: m['ktpNumber'] as String,
-          ktpFileName: m['ktpFileName'] as String,
-          ktpImageBase64: m['ktpImageBase64'] as String?,
-          ktpConsentAccepted: m['ktpConsentAccepted'] as bool? ?? true,
-          roomId: m['roomId'] as String?,
-          roomNumberSnapshot: m['roomNumberSnapshot'] as String,
-          isActive: m['isActive'] as bool? ?? true,
-          leaseStartDate: DateTime.parse(m['leaseStartDate'] as String),
-          leaseEndDate: DateTime.parse(m['leaseEndDate'] as String),
-        );
+        return _tenantFromMap(e as Map<String, dynamic>);
       }));
 
     if (_currentTenant != null) {
@@ -155,34 +149,36 @@ class EstopaStore extends ChangeNotifier {
       }
     }
 
-    _bookingHolds
-      ..clear()
-      ..addAll(((data['bookingHolds'] as List?) ?? []).map((e) {
-        final m = e as Map<String, dynamic>;
-        return BookingHold(
-          id: m['id'] as String,
-          roomId: m['roomId'] as String,
-          roomNumber: m['roomNumber'] as String,
-          roomPricePerMonth: m['roomPricePerMonth'] as int,
-          months: m['months'] as int,
-          fullName: m['fullName'] as String,
-          phone: m['phone'] as String,
-          email: m['email'] as String,
-          originAddress: m['originAddress'] as String,
-          parentName: m['parentName'] as String,
-          parentPhone: m['parentPhone'] as String,
-          password: m['password'] as String,
-          ktpNumber: m['ktpNumber'] as String,
-          ktpFileName: m['ktpFileName'] as String,
-          ktpImageBase64: m['ktpImageBase64'] as String?,
-          ktpConsent: m['ktpConsent'] as bool? ?? true,
-          createdAt: DateTime.parse(m['createdAt'] as String),
-          expiresAt: DateTime.parse(m['expiresAt'] as String),
-          qrPayload: m['qrPayload'] as String,
-          isExpired: m['isExpired'] as bool? ?? false,
-          isPaid: m['isPaid'] as bool? ?? false,
-        );
-      }));
+    if (scope == 'admin') {
+      _bookingHolds
+        ..clear()
+        ..addAll(((data['bookingHolds'] as List?) ?? []).map((e) {
+          final m = e as Map<String, dynamic>;
+          return BookingHold(
+            id: m['id'] as String,
+            roomId: m['roomId'] as String,
+            roomNumber: m['roomNumber'] as String,
+            roomPricePerMonth: m['roomPricePerMonth'] as int,
+            months: m['months'] as int,
+            fullName: m['fullName'] as String,
+            phone: m['phone'] as String,
+            email: m['email'] as String,
+            originAddress: m['originAddress'] as String,
+            parentName: m['parentName'] as String,
+            parentPhone: m['parentPhone'] as String,
+            password: (m['password'] as String?) ?? '',
+            ktpNumber: m['ktpNumber'] as String,
+            ktpFileName: m['ktpFileName'] as String,
+            ktpImageBase64: m['ktpImageBase64'] as String?,
+            ktpConsent: m['ktpConsent'] as bool? ?? true,
+            createdAt: DateTime.parse(m['createdAt'] as String),
+            expiresAt: DateTime.parse(m['expiresAt'] as String),
+            qrPayload: m['qrPayload'] as String,
+            isExpired: m['isExpired'] as bool? ?? false,
+            isPaid: m['isPaid'] as bool? ?? false,
+          );
+        }));
+    }
 
     _invoices
       ..clear()
@@ -259,6 +255,7 @@ class EstopaStore extends ChangeNotifier {
           category: m['category'] as String,
           description: m['description'] as String,
           attachmentName: m['attachmentName'] as String?,
+          attachmentImageBase64: m['attachmentImageBase64'] as String?,
           createdAt: DateTime.parse(m['createdAt'] as String),
           status: ComplaintStatus.values.firstWhere(
             (s) => s.name == m['status'],
@@ -440,7 +437,210 @@ class EstopaStore extends ChangeNotifier {
     }
   }
 
-  // ==================== AUTH (FR-29, FR-21, NFR-02) ====================
+  Tenant _tenantFromMap(Map<String, dynamic> m) {
+    return Tenant(
+      id: m['id'] as String,
+      fullName: m['fullName'] as String,
+      phone: m['phone'] as String,
+      email: m['email'] as String,
+      originAddress: m['originAddress'] as String,
+      parentName: m['parentName'] as String,
+      parentPhone: m['parentPhone'] as String,
+      password: (m['password'] as String?) ?? '',
+      ktpNumber: m['ktpNumber'] as String,
+      ktpFileName: m['ktpFileName'] as String,
+      ktpImageBase64: m['ktpImageBase64'] as String?,
+      ktpConsentAccepted: m['ktpConsentAccepted'] as bool? ?? true,
+      roomId: m['roomId'] as String?,
+      roomNumberSnapshot: m['roomNumberSnapshot'] as String,
+      isActive: m['isActive'] as bool? ?? true,
+      leaseStartDate: DateTime.parse(m['leaseStartDate'] as String),
+      leaseEndDate: DateTime.parse(m['leaseEndDate'] as String),
+    );
+  }
+
+  Map<String, dynamic> _tenantToCacheMap(Tenant t) {
+    return {
+      'id': t.id,
+      'fullName': t.fullName,
+      'phone': t.phone,
+      'email': t.email,
+      'originAddress': t.originAddress,
+      'parentName': t.parentName,
+      'parentPhone': t.parentPhone,
+      'password': '',
+      'ktpNumber': t.ktpNumber,
+      'ktpFileName': t.ktpFileName,
+      'ktpConsentAccepted': t.ktpConsentAccepted,
+      'roomId': t.roomId,
+      'roomNumberSnapshot': t.roomNumberSnapshot,
+      'isActive': t.isActive,
+      'leaseStartDate': t.leaseStartDate.toIso8601String(),
+      'leaseEndDate': t.leaseEndDate.toIso8601String(),
+    };
+  }
+
+  Future<void> _persistSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final role = _currentUserRole;
+      final token = apiClient.authToken;
+      if (role == null) {
+        await _clearPersistedSession();
+        return;
+      }
+      if (token != null && token.isNotEmpty) {
+        await prefs.setString(_prefAuthToken, token);
+      }
+      await prefs.setString(_prefAuthRole, role.name);
+      if (role == UserRole.tenant && _currentTenant != null) {
+        await prefs.setString(
+          _prefAuthTenant,
+          jsonEncode(_tenantToCacheMap(_currentTenant!)),
+        );
+      } else {
+        await prefs.remove(_prefAuthTenant);
+      }
+    } catch (_) {
+      // Abaikan jika SharedPreferences tidak tersedia di lingkungan unit test
+    }
+  }
+
+  Future<void> _clearPersistedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefAuthToken);
+      await prefs.remove(_prefAuthRole);
+      await prefs.remove(_prefAuthTenant);
+    } catch (_) {}
+  }
+
+  /// Pulihkan sesi login persisten (berlaku 90 hari, auto-refresh) saat aplikasi dibuka kembali.
+  Future<bool> restoreSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString(_prefAuthToken);
+      final roleStr = prefs.getString(_prefAuthRole);
+      if (roleStr == null || roleStr.isEmpty) return false;
+
+      if (roleStr == UserRole.admin.name) {
+        apiClient.authToken = token;
+        _currentUserRole = UserRole.admin;
+        _currentTenant = null;
+        notifyListeners();
+      } else if (roleStr == UserRole.tenant.name) {
+        final tenantJson = prefs.getString(_prefAuthTenant);
+        if (tenantJson == null || tenantJson.isEmpty) return false;
+        final cached = _tenantFromMap(
+          jsonDecode(tenantJson) as Map<String, dynamic>,
+        );
+        apiClient.authToken = token;
+        _currentUserRole = UserRole.tenant;
+        _currentTenant = cached;
+        if (!_tenants.any((t) => t.id == cached.id)) {
+          _tenants.add(cached);
+        }
+        notifyListeners();
+      } else {
+        return false;
+      }
+
+      // Validasi & perpanjang masa aktif token di latar belakang tanpa mengeluarkan user saat sinyal lemah
+      if (token != null && token.isNotEmpty) {
+        unawaited(_verifyAndRefreshSession());
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _verifyAndRefreshSession() async {
+    try {
+      final res = await apiClient.getJson('/auth/me');
+      final freshToken = res['token'] as String?;
+      if (freshToken != null && freshToken.isNotEmpty) {
+        apiClient.authToken = freshToken;
+      }
+      if (res['role'] == 'admin') {
+        _currentUserRole = UserRole.admin;
+        _currentTenant = null;
+      } else if (res['role'] == 'tenant' && res['tenant'] is Map) {
+        _currentUserRole = UserRole.tenant;
+        _currentTenant = _tenantFromMap(
+          Map<String, dynamic>.from(res['tenant'] as Map),
+        );
+      }
+      await _persistSession();
+      await syncFromBackend();
+    } on EstopaApiException catch (e) {
+      // Hanya logout otomatis jika server secara eksplisit menolak token (akun dinonaktifkan/invalid)
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await logout();
+      }
+    } catch (_) {
+      // Jaringan offline / server cold start: tetap pertahankan sesi login pengguna
+    }
+  }
+
+  // ==================== AUTH (RBAC + Sesi Persisten 90 Hari) ====================
+  Future<LoginResult> loginAsync(String identifier, String password) async {
+    try {
+      final res = await apiClient.postJson('/auth/login', {
+        'identifier': identifier.trim(),
+        'password': password,
+      });
+      if (res['success'] == true) {
+        final token = res['token'] as String?;
+        final roleStr = res['role'] as String?;
+        apiClient.authToken = token;
+        if (roleStr == 'admin') {
+          _currentUserRole = UserRole.admin;
+          _currentTenant = null;
+        } else if (roleStr == 'tenant' && res['tenant'] is Map) {
+          final tenant = _tenantFromMap(
+            Map<String, dynamic>.from(res['tenant'] as Map),
+          );
+          _currentUserRole = UserRole.tenant;
+          _currentTenant = tenant;
+          _tenants.removeWhere((t) => t.id == tenant.id);
+          _tenants.insert(0, tenant);
+        }
+        _isBackendConnected = true;
+        _lastSyncError = null;
+        await _persistSession();
+        notifyListeners();
+        await syncFromBackend();
+        return LoginResult(
+          success: true,
+          message: (res['message'] as String?) ?? 'Berhasil masuk.',
+          role: _currentUserRole,
+        );
+      }
+      return LoginResult(
+        success: false,
+        message: (res['error'] as String?) ?? 'Gagal masuk ke sistem.',
+      );
+    } on EstopaApiException catch (e) {
+      // Tolak langsung jika server membalas status auth/rate-limit resmi (401/403/429)
+      if (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 429) {
+        return LoginResult(success: false, message: e.message);
+      }
+      // Jika offline / tidak terjangkau, fallback ke login lokal
+      final localRes = login(identifier, password);
+      if (localRes.success) {
+        await _persistSession();
+      }
+      return localRes;
+    } catch (_) {
+      final localRes = login(identifier, password);
+      if (localRes.success) {
+        await _persistSession();
+      }
+      return localRes;
+    }
+  }
+
   LoginResult login(String identifier, String password) {
     final cleanId = identifier.trim().toLowerCase();
 
@@ -497,10 +697,28 @@ class EstopaStore extends ChangeNotifier {
     );
   }
 
-  void logout() {
+  Future<void> logout() async {
+    if (_isBackendConnected && apiClient.authToken != null) {
+      unawaited(
+        apiClient.postJson('/auth/logout').catchError((_) => <String, dynamic>{}),
+      );
+    }
+    apiClient.authToken = null;
     _currentUserRole = null;
     _currentTenant = null;
+    await _clearPersistedSession();
+    if (_isBackendConnected) {
+      _tenants.clear();
+      _invoices.clear();
+      _payments.clear();
+      _complaints.clear();
+      _notifications.clear();
+      _bookingHolds.clear();
+    }
     notifyListeners();
+    if (_isBackendConnected) {
+      unawaited(syncFromBackend());
+    }
   }
 
   // ==================== PEMESANAN KAMAR & QR 20 MENIT (FR-12 s.d. FR-17) ====================
@@ -567,8 +785,8 @@ class EstopaStore extends ChangeNotifier {
     _pendingPlainPasswords[hold.email.toLowerCase()] = password;
     _bookingHolds.insert(0, hold);
     notifyListeners();
-    _syncRemote(() async {
-      await apiClient.postJson('/bookings', {
+    if (_isBackendConnected) {
+      final syncFuture = apiClient.postJson('/bookings', {
         'id': hold.id,
         'roomId': hold.roomId,
         'roomNumber': hold.roomNumber,
@@ -588,8 +806,13 @@ class EstopaStore extends ChangeNotifier {
         'createdAt': hold.createdAt.toIso8601String(),
         'expiresAt': hold.expiresAt.toIso8601String(),
         'qrPayload': hold.qrPayload,
+      }).then((_) => syncFromBackend()).catchError((Object e) {
+        _lastSyncError = e.toString();
+        return false;
       });
-    });
+      _pendingBookingSync = syncFuture;
+      unawaited(syncFuture);
+    }
     return hold;
   }
 
@@ -852,6 +1075,9 @@ class EstopaStore extends ChangeNotifier {
     int expiryMinutes = 20,
   }) async {
     try {
+      if (type == 'booking' && _pendingBookingSync != null) {
+        await _pendingBookingSync;
+      }
       return await apiClient.postJson('/payment/duitku/inquiry', {
         'type': type,
         'holdId': holdId,
@@ -1304,6 +1530,7 @@ class EstopaStore extends ChangeNotifier {
     required String category,
     required String description,
     String? attachmentName,
+    String? attachmentImageBase64,
   }) {
     final now = DateTime.now();
     final cmp = Complaint(
@@ -1314,6 +1541,7 @@ class EstopaStore extends ChangeNotifier {
       category: category,
       description: description.trim(),
       attachmentName: attachmentName,
+      attachmentImageBase64: attachmentImageBase64,
       createdAt: now,
       status: ComplaintStatus.submitted,
     );
@@ -1340,6 +1568,7 @@ class EstopaStore extends ChangeNotifier {
           'category': cmp.category,
           'description': cmp.description,
           'attachmentName': cmp.attachmentName,
+          'attachmentImageBase64': cmp.attachmentImageBase64,
           'createdAt': cmp.createdAt.toIso8601String(),
         }));
   }

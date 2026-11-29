@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _idCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
   String? _errorMessage;
 
   @override
@@ -54,7 +55,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _attemptLogin() {
+  Future<void> _attemptLogin() async {
+    if (_isSubmitting) return;
     setState(() => _errorMessage = null);
     if (_idCtrl.text.trim().isEmpty || _pwdCtrl.text.isEmpty) {
       setState(
@@ -64,7 +66,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final res = widget.store.login(_idCtrl.text, _pwdCtrl.text);
+    setState(() => _isSubmitting = true);
+    final res = await widget.store.loginAsync(_idCtrl.text, _pwdCtrl.text);
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
     if (!res.success) {
       setState(() => _errorMessage = res.message);
       return;
@@ -225,11 +231,23 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: _attemptLogin,
-                  child: const Text(
-                    'Masuk',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                  ),
+                  onPressed: _isSubmitting ? null : _attemptLogin,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Masuk',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 20),

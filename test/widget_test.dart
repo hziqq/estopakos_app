@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cntohaplikasi/main.dart';
 import 'package:cntohaplikasi/models/models.dart';
 import 'package:cntohaplikasi/screens/admin_dashboard_screen.dart';
@@ -242,21 +243,104 @@ void main() {
     );
   });
 
-  testWidgets('Beranda Estopa Kos menampilkan daftar kamar kosong tanpa login', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(const EstopaKosApp());
-    expect(find.text('Estopa Kos'), findsOneWidget);
-    expect(find.textContaining('Kamar Kosong'), findsWidgets);
+  testWidgets(
+    'Beranda Estopa Kos: header & banner tetap diam saat daftar kamar di-scroll, tanpa Pesan Tanpa Login',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const EstopaKosApp());
+      expect(find.text('Estopa Kos'), findsOneWidget);
+      expect(find.textContaining('Kamar Kosong'), findsWidgets);
+      expect(find.text('Pesan Tanpa Login'), findsNothing);
+      expect(
+        find.text('Cek Kamar Kosong & Pesan Langsung via QRIS'),
+        findsOneWidget,
+      );
 
-    // Pastikan seluruh halaman (termasuk banner atas) dapat di-scroll ke bawah
-    expect(find.text('Cek Kamar Kosong & Pesan Langsung via QRIS'), findsOneWidget);
-    await tester.drag(
-      find.text('Cek Kamar Kosong & Pesan Langsung via QRIS'),
-      const Offset(0, -500),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Cek Kamar Kosong & Pesan Langsung via QRIS'), findsNothing);
+      // Scroll daftar kamar ke bawah -> header & banner tetap diam di atas
+      await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(find.text('Estopa Kos'), findsOneWidget);
+      expect(
+        find.text('Cek Kamar Kosong & Pesan Langsung via QRIS'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Keluhan penghuni menyediakan Kamera & Galeri dan foto keluhan tampil di Admin',
+    (WidgetTester tester) async {
+      const samplePngBase64 =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+      final store = EstopaStore();
+      store.addTenantByAdmin(
+        fullName: 'Andi Pelapor',
+        phone: '081255443322',
+        email: 'andi@gmail.com',
+        originAddress: 'Medan',
+        parentName: 'Ayah Andi',
+        parentPhone: '081355443322',
+        password: 'password123',
+        ktpNumber: '1271010101010077',
+        roomId: 'RM-1',
+        monthsPaid: 1,
+      );
+      final tenant = store.tenants.first;
+      store.login(tenant.email, 'password123');
+
+      await tester.pumpWidget(
+        MaterialApp(home: TenantDashboardScreen(store: store)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Keluhan').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Buka Kamera'), findsOneWidget);
+      expect(find.text('Dari Galeri'), findsOneWidget);
+
+      // Kirim keluhan dengan bukti foto base64
+      store.createComplaint(
+        tenant: tenant,
+        category: 'Air / Kamar Mandi',
+        description: 'Kran bocor deras',
+        attachmentName: 'bukti_kran.png',
+        attachmentImageBase64: samplePngBase64,
+      );
+
+      // Buka Dashboard Admin Tab Keluhan -> pastikan foto keluhan tampil ke Admin
+      await tester.pumpWidget(
+        MaterialApp(home: AdminDashboardScreen(store: store)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keluhan').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kran bocor deras'), findsOneWidget);
+      expect(find.text('Lihat Foto'), findsOneWidget);
+    },
+  );
+
+  test('Sesi login tersimpan persisten di SharedPreferences dan pulih saat buka ulang', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store1 = EstopaStore()
+      ..apiClient.setBaseUrl('http://127.0.0.1:59999/api');
+    final res = await store1.loginAsync('admin', 'admin123');
+    expect(res.success, isTrue);
+
+    // Simulasikan aplikasi ditutup dan dibuka kembali dengan instance EstopaStore baru
+    final store2 = EstopaStore()
+      ..apiClient.setBaseUrl('http://127.0.0.1:59999/api');
+    final restored = await store2.restoreSession();
+    expect(restored, isTrue);
+    expect(store2.currentUserRole, UserRole.admin);
+
+    // Setelah logout, sesi tidak lagi terpulihkan
+    await store2.logout();
+    final store3 = EstopaStore()
+      ..apiClient.setBaseUrl('http://127.0.0.1:59999/api');
+    final restoredAfterLogout = await store3.restoreSession();
+    expect(restoredAfterLogout, isFalse);
   });
 
   testWidgets(

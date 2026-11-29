@@ -6,6 +6,7 @@ import '../state/estopa_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/receipt_dialog.dart';
+import 'public_home_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final EstopaStore store;
@@ -88,9 +89,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     backgroundColor: EstopaColors.surface,
                     foregroundColor: EstopaColors.textPrimary,
                   ),
-                  onPressed: () {
-                    widget.store.logout();
-                    Navigator.popUntil(context, (r) => r.isFirst);
+                  onPressed: () async {
+                    await widget.store.logout();
+                    if (!context.mounted) return;
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => PublicHomeScreen(store: widget.store),
+                      ),
+                      (_) => false,
+                    );
                   },
                   icon: const Icon(Icons.logout_rounded, size: 19),
                 ),
@@ -1962,48 +1969,162 @@ class _AdminComplaintsTab extends StatelessWidget {
 
   const _AdminComplaintsTab({required this.store});
 
+  Uint8List? _decodePhotoBytes(String? rawBase64) {
+    if (rawBase64 == null || rawBase64.trim().isEmpty) return null;
+    try {
+      var raw = rawBase64.trim();
+      final commaIdx = raw.indexOf(',');
+      if (raw.startsWith('data:') && commaIdx != -1) {
+        raw = raw.substring(commaIdx + 1);
+      }
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _showFullScreenComplaintPhoto(
+    BuildContext context,
+    Uint8List bytes,
+    String title,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: Text(title, style: const TextStyle(fontSize: 14)),
+              automaticallyImplyLeading: false,
+              actions: [
+                IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Flexible(
+              child: InteractiveViewer(
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showUpdateStatusDialog(BuildContext context, Complaint cmp) {
     ComplaintStatus selected = cmp.status;
     final noteCtrl = TextEditingController(text: cmp.adminNote ?? '');
+    final photoBytes = _decodePhotoBytes(cmp.attachmentImageBase64);
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text('Tindak Lanjut Kamar ${cmp.roomNumber}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<ComplaintStatus>(
-                initialValue: selected,
-                decoration: const InputDecoration(labelText: 'Status Keluhan'),
-                items: const [
-                  DropdownMenuItem(
-                    value: ComplaintStatus.submitted,
-                    child: Text('Masuk'),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (photoBytes != null) ...[
+                    GestureDetector(
+                      onTap: () => _showFullScreenComplaintPhoto(
+                        context,
+                        photoBytes,
+                        'Bukti Keluhan Kamar ${cmp.roomNumber}',
+                      ),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              height: 170,
+                              width: 280,
+                              child: Image.memory(
+                                photoBytes,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.zoom_in,
+                                    color: Colors.white,
+                                    size: 13,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Perbesar Foto',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  DropdownButtonFormField<ComplaintStatus>(
+                    initialValue: selected,
+                    decoration: const InputDecoration(
+                      labelText: 'Status Keluhan',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: ComplaintStatus.submitted,
+                        child: Text('Masuk'),
+                      ),
+                      DropdownMenuItem(
+                        value: ComplaintStatus.inProgress,
+                        child: Text('Diproses'),
+                      ),
+                      DropdownMenuItem(
+                        value: ComplaintStatus.resolved,
+                        child: Text('Selesai'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selected = v);
+                    },
                   ),
-                  DropdownMenuItem(
-                    value: ComplaintStatus.inProgress,
-                    child: Text('Diproses'),
-                  ),
-                  DropdownMenuItem(
-                    value: ComplaintStatus.resolved,
-                    child: Text('Selesai'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan Admin / Progres Perbaikan',
+                    ),
                   ),
                 ],
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => selected = v);
-                },
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Catatan Admin / Progres Perbaikan',
-                ),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -2045,6 +2166,7 @@ class _AdminComplaintsTab extends StatelessWidget {
       itemCount: list.length,
       itemBuilder: (context, idx) {
         final cmp = list[idx];
+        final photoBytes = _decodePhotoBytes(cmp.attachmentImageBase64);
         final badge = cmp.status == ComplaintStatus.resolved
             ? EstopaStatusBadge.success(cmp.statusLabel)
             : (cmp.status == ComplaintStatus.inProgress
@@ -2112,6 +2234,84 @@ class _AdminComplaintsTab extends StatelessWidget {
                             color: EstopaColors.textPrimary,
                           ),
                         ),
+                        if (photoBytes != null) ...[
+                          const SizedBox(height: 8),
+                          GestureDetector(
+                            onTap: () => _showFullScreenComplaintPhoto(
+                              context,
+                              photoBytes,
+                              'Bukti Keluhan Kamar ${cmp.roomNumber}',
+                            ),
+                            child: Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.memory(
+                                    photoBytes,
+                                    height: 150,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 8,
+                                  bottom: 8,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.zoom_in,
+                                          color: Colors.white,
+                                          size: 13,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Lihat Foto',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ] else if (cmp.attachmentName != null &&
+                            cmp.attachmentName!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.attach_file_rounded,
+                                size: 14,
+                                color: EstopaColors.muted,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  'Lampiran: ${cmp.attachmentName}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: EstopaColors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         if (cmp.adminNote != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),

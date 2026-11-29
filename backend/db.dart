@@ -472,6 +472,7 @@ class EstopaDatabase {
         kategori          VARCHAR(60) NOT NULL,
         deskripsi         TEXT NOT NULL,
         url_foto          VARCHAR(150) NULL,
+        foto_data         TEXT NULL,
         status            VARCHAR(20) NOT NULL DEFAULT 'diajukan'
                             CHECK (status IN ('diajukan', 'diproses', 'selesai')),
         catatan_admin     TEXT NULL,
@@ -543,9 +544,12 @@ class EstopaDatabase {
       await conn.execute(sql);
     }
 
-    // Pastikan kolom ktp_data tersedia untuk database lama & isi url_foto default kamar
+    // Pastikan kolom ktp_data & foto_data tersedia untuk database lama & isi url_foto default kamar
     await conn.execute(
       'ALTER TABLE penghuni ADD COLUMN IF NOT EXISTS ktp_data TEXT NULL',
+    );
+    await conn.execute(
+      'ALTER TABLE keluhan ADD COLUMN IF NOT EXISTS foto_data TEXT NULL',
     );
     await conn.execute('''
       UPDATE kamar

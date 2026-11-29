@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:postgres/postgres.dart';
+import 'auth_security.dart';
 import 'db.dart';
 import 'duitku_service.dart';
 import 'email_service.dart';
@@ -12,6 +14,7 @@ void main() async {
   final dbConfig = EstopaDbConfig.fromEnv();
   final emailService = EstopaEmailService.fromEnv();
   final duitkuService = DuitkuService.fromEnv();
+  final authSecurity = EstopaAuthSecurity.fromEnv();
   stdout.writeln(
     '[BOOT] Menghubungkan ke PostgreSQL ${dbConfig.host}:${dbConfig.port}/${dbConfig.database} (user: ${dbConfig.username}, ssl: ${dbConfig.useSsl})...',
   );
@@ -71,8 +74,13 @@ void main() async {
     );
     req.response.headers.add(
       'Access-Control-Allow-Headers',
-      'Content-Type, Accept',
+      'Content-Type, Accept, Authorization',
     );
+    // Security hardening headers
+    req.response.headers.add('X-Content-Type-Options', 'nosniff');
+    req.response.headers.add('X-Frame-Options', 'DENY');
+    req.response.headers.add('Referrer-Policy', 'no-referrer');
+    req.response.headers.add('Cache-Control', 'no-store');
 
     if (req.method == 'OPTIONS') {
       req.response.statusCode = HttpStatus.noContent;
@@ -82,6 +90,8 @@ void main() async {
 
     final path = req.uri.path;
     final method = req.method;
+    final clientIp = authSecurity.clientIp(req);
+    final session = authSecurity.verifyRequest(req);
 
     try {
       if (method == 'GET' && (path == '/' || path == '/api')) {
@@ -103,21 +113,45 @@ void main() async {
             'rooms_total': countRes.first.first,
           }),
         );
+      } else if (method == 'POST' && path == '/api/auth/login') {
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final res = await _handleAuthLogin(
+          db.conn,
+          authSecurity,
+          clientIp,
+          body,
+        );
+        req.response.write(jsonEncode(res));
+      } else if (method == 'GET' && path == '/api/auth/me') {
+        final auth = _requireAuth(session);
+        final res = await _handleAuthMe(db.conn, authSecurity, auth);
+        req.response.write(jsonEncode(res));
+      } else if (method == 'POST' && path == '/api/auth/logout') {
+        req.response.write(jsonEncode({'ok': true}));
       } else if (method == 'GET' && path == '/api/bootstrap') {
         await db.cleanupExpiredBookingHolds();
-        final data = await _loadBootstrap(db.conn);
+        final verifiedSession = session != null
+            ? await _verifySessionActiveInDb(db.conn, session)
+            : null;
+        final data = await _loadBootstrap(db.conn, session: verifiedSession);
         req.response.write(jsonEncode(data));
       } else if (method == 'POST' && path == '/api/bookings') {
+        authSecurity.assertPublicRateLimit(clientIp, 'bookings', maxPer10Min: 20);
         await db.cleanupExpiredBookingHolds();
-        final body = await _readJson(req);
+        final body = await _readJson(req, maxBytes: 4 * 1024 * 1024);
         final hold = await _createBookingHold(db.conn, body);
         req.response.write(jsonEncode(hold));
       } else if (method == 'POST' && path == '/api/bookings/expire') {
-        final body = await _readJson(req);
-        await _expireBookingHold(db.conn, body['holdId'] as String);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        await _expireBookingHold(
+          db.conn,
+          body['holdId'] as String,
+          allowForce: session?.isAdmin == true,
+        );
         req.response.write(jsonEncode({'status': 'expired_and_cleaned'}));
       } else if (method == 'POST' && path == '/api/bookings/pay') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         final res = await _completeBookingPayment(
           db.conn,
           emailService,
@@ -127,6 +161,7 @@ void main() async {
         );
         req.response.write(jsonEncode(res));
       } else if (method == 'GET' && path == '/api/email/config') {
+        _requireAdmin(session);
         req.response.write(
           jsonEncode({
             'smtpHost': emailService.smtpHost,
@@ -136,7 +171,8 @@ void main() async {
           }),
         );
       } else if (method == 'POST' && path == '/api/email/config') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         emailService.updateSmtpConfig(
           host: (body['smtpHost'] as String?) ?? 'smtp.gmail.com',
           port: (body['smtpPort'] as int?) ?? 587,
@@ -151,7 +187,8 @@ void main() async {
           }),
         );
       } else if (method == 'POST' && path == '/api/email/welcome') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 32 * 1024);
         final delivery = await emailService.sendWelcomeBookingEmail(
           fullName: (body['fullName'] as String?) ?? 'Penghuni Estopa Kos',
           email: (body['email'] as String?) ?? '',
@@ -166,34 +203,45 @@ void main() async {
         );
         req.response.write(jsonEncode(delivery.toJson()));
       } else if (method == 'POST' && path == '/api/invoices/months') {
-        final body = await _readJson(req);
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final months = (body['months'] as num?)?.toInt() ?? 0;
+        if (!const {1, 3, 6, 12}.contains(months)) {
+          throw const HttpApiError(400, 'Durasi sewa harus 1, 3, 6, atau 12 bulan.');
+        }
         await _updateInvoiceMonths(
           db.conn,
           body['invoiceId'] as String,
-          body['months'] as int,
+          months,
           roomNumber: body['roomNumber'] as String?,
+          ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
         );
         req.response.write(jsonEncode({'status': 'updated'}));
       } else if (method == 'POST' && path == '/api/invoices/qr') {
-        final body = await _readJson(req);
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         await _generateInvoiceQr(
           db.conn,
           invoiceId: body['invoiceId'] as String,
           qrCode: body['qrCode'] as String,
-          expiresAt: DateTime.parse(body['expiresAt'] as String).toUtc(),
+          expiresAt: DateTime.now().toUtc().add(const Duration(hours: 24)),
           roomNumber: body['roomNumber'] as String?,
+          ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
         );
         req.response.write(jsonEncode({'status': 'qr_generated'}));
       } else if (method == 'POST' && path == '/api/invoices/simulate-late') {
-        final body = await _readJson(req);
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         await _simulateLateDay(
           db.conn,
           body['invoiceId'] as String,
           roomNumber: body['roomNumber'] as String?,
+          ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
         );
         req.response.write(jsonEncode({'status': 'overdue_updated'}));
       } else if (method == 'POST' && path == '/api/invoices/pay') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         await _payInvoice(
           db.conn,
           body['invoiceId'] as String,
@@ -201,11 +249,18 @@ void main() async {
         );
         req.response.write(jsonEncode({'status': 'paid'}));
       } else if (method == 'POST' && path == '/api/reminders/trigger') {
+        _requireAdmin(session);
         final count = await _triggerReminders(db.conn);
         req.response.write(jsonEncode({'sent': count}));
       } else if (method == 'PUT' && path == '/api/rooms') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 32 * 1024);
         final roomUuid = EstopaDatabase.ensureUuid(body['id'] as String);
+        final price = (body['pricePerMonth'] as num?)?.toInt() ?? 0;
+        final floor = (body['floor'] as num?)?.toInt() ?? 1;
+        if (price <= 0 || floor < 1 || floor > 4) {
+          throw const HttpApiError(400, 'Harga atau lantai kamar tidak valid.');
+        }
         await db.conn.execute(
           Sql.named('''
             UPDATE kamar
@@ -216,27 +271,31 @@ void main() async {
           parameters: {
             'id': roomUuid,
             'num': body['number'],
-            'floor': body['floor'],
-            'price': body['pricePerMonth'],
+            'floor': floor,
+            'price': price,
             'gender': body['gender'],
             'fac': jsonEncode(body['facilities']),
           },
         );
         req.response.write(jsonEncode({'status': 'updated'}));
       } else if (method == 'POST' && path == '/api/rooms/vacate') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         await _vacateRoom(db.conn, body['roomId'] as String);
         req.response.write(jsonEncode({'status': 'vacated'}));
       } else if (method == 'POST' && path == '/api/tenants') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 4 * 1024 * 1024);
         await _addTenantByAdmin(db.conn, body);
         req.response.write(jsonEncode({'status': 'created'}));
       } else if (method == 'PUT' && path == '/api/tenants') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 64 * 1024);
         await _updateTenantByAdmin(db.conn, body);
         req.response.write(jsonEncode({'status': 'updated'}));
       } else if (method == 'POST' && path == '/api/tenants/reset-password') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         await _resetTenantPassword(
           db.conn,
           tenantId: body['tenantId'] as String,
@@ -244,19 +303,28 @@ void main() async {
         );
         req.response.write(jsonEncode({'status': 'password_reset'}));
       } else if (method == 'POST' && path == '/api/complaints') {
-        final body = await _readJson(req);
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 4 * 1024 * 1024);
+        if (!auth.isAdmin) {
+          body['tenantId'] = auth.penghuniId;
+        }
         await _createComplaint(db.conn, body);
         req.response.write(jsonEncode({'status': 'created'}));
       } else if (method == 'PATCH' && path == '/api/complaints/status') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 32 * 1024);
         await _updateComplaintStatus(db.conn, body);
         req.response.write(jsonEncode({'status': 'updated'}));
       } else if (method == 'POST' && path == '/api/announcements') {
-        final body = await _readJson(req);
+        _requireAdmin(session);
+        final body = await _readJson(req, maxBytes: 64 * 1024);
         await _createAnnouncement(db.conn, body);
         req.response.write(jsonEncode({'status': 'created'}));
       } else if (method == 'POST' && path == '/api/announcements/read') {
-        final body = await _readJson(req);
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final effectiveTenantId =
+            auth.isAdmin ? (body['tenantId'] as String) : auth.penghuniId!;
         await db.conn.execute(
           Sql.named('''
             INSERT INTO pengumuman_dibaca (id, pengumuman_id, penghuni_id)
@@ -265,10 +333,10 @@ void main() async {
           '''),
           parameters: {
             'id': EstopaDatabase.ensureUuid(
-              'READ-${body['announcementId']}-${body['tenantId']}',
+              'READ-${body['announcementId']}-$effectiveTenantId',
             ),
             'aid': EstopaDatabase.ensureUuid(body['announcementId'] as String),
-            'tid': EstopaDatabase.ensureUuid(body['tenantId'] as String),
+            'tid': EstopaDatabase.ensureUuid(effectiveTenantId),
           },
         );
         req.response.write(jsonEncode({'status': 'marked_read'}));
@@ -281,11 +349,22 @@ void main() async {
           }),
         );
       } else if (method == 'POST' && path == '/api/payment/duitku/inquiry') {
-        final body = await _readJson(req);
-        final res = await _createDuitkuInquiry(db.conn, duitkuService, body);
+        authSecurity.assertPublicRateLimit(clientIp, 'duitku', maxPer10Min: 30);
+        final body = await _readJson(req, maxBytes: 32 * 1024);
+        final res = await _createDuitkuInquiry(
+          db.conn,
+          duitkuService,
+          body,
+          session: session,
+        );
         req.response.write(jsonEncode(res));
       } else if (method == 'POST' && path == '/api/payment/duitku/status') {
-        final body = await _readJson(req);
+        authSecurity.assertPublicRateLimit(
+          clientIp,
+          'duitku_status',
+          maxPer10Min: 60,
+        );
+        final body = await _readJson(req, maxBytes: 16 * 1024);
         final res = await _checkAndSettleDuitkuStatus(
           db.conn,
           duitkuService,
@@ -294,7 +373,7 @@ void main() async {
         );
         req.response.write(jsonEncode(res));
       } else if (method == 'POST' && path == '/api/payment/duitku/callback') {
-        final body = await _readFormOrJson(req);
+        final body = await _readFormOrJson(req, maxBytes: 64 * 1024);
         final res = await _handleDuitkuCallback(
           db.conn,
           duitkuService,
@@ -311,20 +390,304 @@ void main() async {
           jsonEncode({'error': 'Endpoint tidak ditemukan: $method $path'}),
         );
       }
+    } on HttpApiError catch (e) {
+      req.response.statusCode = e.statusCode;
+      req.response.write(jsonEncode({'error': e.message}));
+    } on StateError catch (e) {
+      req.response.statusCode = HttpStatus.badRequest;
+      req.response.write(jsonEncode({'error': e.message}));
+    } on FormatException {
+      req.response.statusCode = HttpStatus.badRequest;
+      req.response.write(jsonEncode({'error': 'Format payload tidak valid.'}));
     } catch (e) {
       stderr.writeln('[API ERROR] $method $path -> $e');
-      req.response.statusCode = HttpStatus.badRequest;
-      req.response.write(jsonEncode({'error': e.toString()}));
+      req.response.statusCode = HttpStatus.internalServerError;
+      req.response.write(
+        jsonEncode({'error': 'Terjadi kesalahan pada server. Silakan coba lagi.'}),
+      );
     } finally {
       await req.response.close();
     }
   }
 }
 
-Future<Map<String, dynamic>> _readJson(HttpRequest req) async {
-  final raw = await utf8.decoder.bind(req).join();
+AuthSession _requireAuth(AuthSession? session) {
+  if (session == null) {
+    throw const HttpApiError(
+      HttpStatus.unauthorized,
+      'Sesi tidak valid atau belum login. Silakan masuk terlebih dahulu.',
+    );
+  }
+  return session;
+}
+
+AuthSession _requireAdmin(AuthSession? session) {
+  final auth = _requireAuth(session);
+  if (!auth.isAdmin) {
+    throw const HttpApiError(
+      HttpStatus.forbidden,
+      'Akses ditolak: fitur ini khusus untuk Admin Estopa Kos.',
+    );
+  }
+  return auth;
+}
+
+Future<AuthSession?> _verifySessionActiveInDb(
+  Pool<void> conn,
+  AuthSession session,
+) async {
+  final res = await conn.execute(
+    Sql.named('''
+      SELECT a.aktif,
+             EXISTS(SELECT 1 FROM peran_akun pa WHERE pa.akun_id = a.id AND pa.peran = 'admin') AS is_admin,
+             pg.id AS penghuni_id,
+             pg.status AS penghuni_status
+      FROM akun a
+      LEFT JOIN penghuni pg ON pg.akun_id = a.id
+      WHERE a.id = @aid::uuid
+      LIMIT 1
+    '''),
+    parameters: {'aid': session.akunId},
+  );
+  if (res.isEmpty) return null;
+  final m = res.first.toColumnMap();
+  final aktif = m['aktif'] as bool? ?? false;
+  if (!aktif) return null;
+  final isAdmin = m['is_admin'] as bool? ?? false;
+  if (session.isAdmin && isAdmin) {
+    return session;
+  }
+  final pgStatus = m['penghuni_status']?.toString();
+  final pgId = m['penghuni_id']?.toString();
+  if (!session.isAdmin && pgStatus == 'aktif' && pgId != null) {
+    return AuthSession(
+      akunId: session.akunId,
+      role: 'tenant',
+      penghuniId: pgId,
+      issuedAt: session.issuedAt,
+      expiresAt: session.expiresAt,
+    );
+  }
+  return null;
+}
+
+Future<Map<String, dynamic>> _handleAuthLogin(
+  Pool<void> conn,
+  EstopaAuthSecurity security,
+  String clientIp,
+  Map<String, dynamic> body,
+) async {
+  final identifier = (body['identifier'] as String?)?.trim() ?? '';
+  final password = (body['password'] as String?) ?? '';
+  if (identifier.isEmpty || password.isEmpty) {
+    throw const HttpApiError(
+      HttpStatus.badRequest,
+      'Harap masukkan username/email/No. HP beserta kata sandi.',
+    );
+  }
+
+  security.assertLoginAllowed(clientIp, identifier);
+  final cleanId = identifier.toLowerCase();
+  final providedHash = EstopaDatabase.hashPassword(password);
+
+  // 1. Cek login Admin (username 'admin', 'admin@estopakos.id', email admin, atau no_hp admin)
+  final adminRes = await conn.execute(
+    Sql.named('''
+      SELECT a.id, a.email, a.no_hp, a.password_hash, a.aktif
+      FROM akun a
+      JOIN peran_akun pa ON pa.akun_id = a.id AND pa.peran = 'admin'
+      WHERE @id IN ('admin', 'admin@estopakos.id')
+         OR LOWER(a.email) = @id
+         OR a.no_hp = @raw
+      LIMIT 1
+    '''),
+    parameters: {'id': cleanId, 'raw': identifier},
+  );
+  if (adminRes.isNotEmpty) {
+    final row = adminRes.first.toColumnMap();
+    final storedHash = row['password_hash']?.toString() ?? '';
+    final aktif = row['aktif'] as bool? ?? false;
+    if (!aktif) {
+      throw const HttpApiError(HttpStatus.forbidden, 'Akun Admin sedang nonaktif.');
+    }
+    if (storedHash != providedHash) {
+      security.recordLoginFailure(clientIp, identifier);
+      throw const HttpApiError(
+        HttpStatus.unauthorized,
+        'Kata sandi Admin salah.',
+      );
+    }
+    security.clearLoginFailures(clientIp, identifier);
+    final akunId = row['id'].toString();
+    final token = security.issueToken(akunId: akunId, role: 'admin');
+    return {
+      'success': true,
+      'role': 'admin',
+      'token': token,
+      'message': 'Berhasil masuk sebagai Admin Estopa Kos.',
+    };
+  }
+
+  // 2. Cek login Penghuni (email atau no_hp)
+  final tenantRes = await conn.execute(
+    Sql.named('''
+      SELECT pg.*, a.id AS akun_id, a.email, a.no_hp, a.password_hash, a.aktif AS akun_aktif,
+             k.nomor_kamar AS nomor_kamar_aktif
+      FROM penghuni pg
+      JOIN akun a ON a.id = pg.akun_id
+      LEFT JOIN kamar k ON k.id = pg.kamar_id
+      WHERE LOWER(a.email) = @id OR a.no_hp = @raw
+      LIMIT 1
+    '''),
+    parameters: {'id': cleanId, 'raw': identifier},
+  );
+  if (tenantRes.isEmpty) {
+    security.recordLoginFailure(clientIp, identifier);
+    throw const HttpApiError(
+      HttpStatus.unauthorized,
+      'Username, Email, atau Nomor HP tidak ditemukan.',
+    );
+  }
+
+  final m = tenantRes.first.toColumnMap();
+  final isActive =
+      (m['status'] == 'aktif') && (m['akun_aktif'] as bool? ?? false);
+  if (!isActive) {
+    throw const HttpApiError(
+      HttpStatus.forbidden,
+      'Akun Anda sudah tidak aktif karena masa sewa/kamar telah dikosongkan oleh Admin.',
+    );
+  }
+
+  final storedHash = m['password_hash']?.toString() ?? '';
+  if (storedHash != providedHash && storedHash != password) {
+    security.recordLoginFailure(clientIp, identifier);
+    throw const HttpApiError(
+      HttpStatus.unauthorized,
+      'Kata sandi salah. Hubungi Admin Estopa Kos jika memerlukan reset kata sandi.',
+    );
+  }
+
+  security.clearLoginFailures(clientIp, identifier);
+  final akunId = m['akun_id'].toString();
+  final penghuniId = m['id'].toString();
+  final token = security.issueToken(
+    akunId: akunId,
+    role: 'tenant',
+    penghuniId: penghuniId,
+  );
+  return {
+    'success': true,
+    'role': 'tenant',
+    'token': token,
+    'tenant': _serializeTenantRow(m),
+    'message': 'Selamat datang kembali, ${m['nama_lengkap']}!',
+  };
+}
+
+Future<Map<String, dynamic>> _handleAuthMe(
+  Pool<void> conn,
+  EstopaAuthSecurity security,
+  AuthSession session,
+) async {
+  final verified = await _verifySessionActiveInDb(conn, session);
+  if (verified == null) {
+    throw const HttpApiError(
+      HttpStatus.unauthorized,
+      'Sesi telah berakhir atau akun telah dinonaktifkan.',
+    );
+  }
+  final refreshedToken = security.issueToken(
+    akunId: verified.akunId,
+    role: verified.role,
+    penghuniId: verified.penghuniId,
+  );
+  if (verified.isAdmin) {
+    return {
+      'authenticated': true,
+      'role': 'admin',
+      'token': refreshedToken,
+    };
+  }
+  final tenantRes = await conn.execute(
+    Sql.named('''
+      SELECT pg.*, a.email, a.no_hp, a.aktif AS akun_aktif,
+             k.nomor_kamar AS nomor_kamar_aktif
+      FROM penghuni pg
+      JOIN akun a ON a.id = pg.akun_id
+      LEFT JOIN kamar k ON k.id = pg.kamar_id
+      WHERE pg.id = @pid::uuid
+      LIMIT 1
+    '''),
+    parameters: {'pid': verified.penghuniId},
+  );
+  if (tenantRes.isEmpty) {
+    throw const HttpApiError(
+      HttpStatus.unauthorized,
+      'Data penghuni tidak ditemukan.',
+    );
+  }
+  return {
+    'authenticated': true,
+    'role': 'tenant',
+    'token': refreshedToken,
+    'tenant': _serializeTenantRow(tenantRes.first.toColumnMap()),
+  };
+}
+
+Map<String, dynamic> _serializeTenantRow(Map<String, dynamic> m) {
+  final isActive =
+      (m['status'] == 'aktif') && (m['akun_aktif'] as bool? ?? true);
+  return {
+    'id': m['id'].toString(),
+    'fullName': m['nama_lengkap'],
+    'phone': m['no_hp'],
+    'email': m['email'],
+    'originAddress': m['alamat_asal'],
+    'parentName': m['nama_orang_tua'],
+    'parentPhone': m['no_hp_orang_tua'],
+    // Jangan pernah mengirim password_hash ke client
+    'password': '',
+    'ktpNumber': m['nomor_ktp'],
+    'ktpFileName': m['url_ktp'],
+    'ktpImageBase64': m['ktp_data'],
+    'ktpConsentAccepted': m['persetujuan_ktp'] ?? true,
+    'roomId': m['kamar_id']?.toString(),
+    'roomNumberSnapshot':
+        m['nomor_kamar_aktif'] ?? m['riwayat_nomor_kamar'] ?? '-',
+    'isActive': isActive,
+    'leaseStartDate': _iso(m['tanggal_masuk'] ?? m['dibuat_pada']),
+    'leaseEndDate': _iso(m['dibayar_sampai'] ?? m['dibuat_pada']),
+  };
+}
+
+Future<String> _readBodyBounded(HttpRequest req, int maxBytes) async {
+  final builder = BytesBuilder(copy: false);
+  var total = 0;
+  await for (final chunk in req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw const HttpApiError(
+        HttpStatus.requestEntityTooLarge,
+        'Ukuran data terlalu besar. Mohon kompres foto lalu coba lagi.',
+      );
+    }
+    builder.add(chunk);
+  }
+  return utf8.decode(builder.takeBytes());
+}
+
+Future<Map<String, dynamic>> _readJson(
+  HttpRequest req, {
+  int maxBytes = 64 * 1024,
+}) async {
+  final raw = await _readBodyBounded(req, maxBytes);
   if (raw.trim().isEmpty) return {};
-  return jsonDecode(raw) as Map<String, dynamic>;
+  final decoded = jsonDecode(raw);
+  if (decoded is! Map<String, dynamic>) {
+    throw const FormatException('JSON object expected');
+  }
+  return decoded;
 }
 
 String _iso(Object? dt) {
@@ -344,7 +707,14 @@ List<String> _decodeStringList(Object? raw) {
   return [];
 }
 
-Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
+Future<Map<String, dynamic>> _loadBootstrap(
+  Pool<void> conn, {
+  AuthSession? session,
+}) async {
+  final isAdmin = session?.isAdmin == true;
+  final isTenant = session?.isTenant == true;
+  final tenantUuid = isTenant ? session!.penghuniId! : null;
+
   final roomsRes = await conn.execute('''
     SELECT k.*, pg.id AS active_penghuni_id
     FROM kamar k
@@ -355,71 +725,182 @@ Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
       k.nomor_kamar ASC
   ''');
 
-  final tenantsRes = await conn.execute('''
-    SELECT pg.*, a.email, a.no_hp, a.password_hash, a.aktif AS akun_aktif,
-           k.nomor_kamar AS nomor_kamar_aktif
-    FROM penghuni pg
-    JOIN akun a ON a.id = pg.akun_id
-    LEFT JOIN kamar k ON k.id = pg.kamar_id
-    WHERE pg.status IN ('aktif', 'nonaktif')
-    ORDER BY (pg.status = 'aktif') DESC, pg.dibuat_pada ASC
-  ''');
+  final roomsList = roomsRes.map((r) {
+    final m = r.toColumnMap();
+    final dbStatus = m['status'] as String;
+    final appStatus = dbStatus == 'terisi'
+        ? 'occupied'
+        : (dbStatus == 'ditahan' ? 'held' : 'available');
+    final activePid = m['active_penghuni_id']?.toString();
+    return {
+      'id': m['id'].toString(),
+      'number': m['nomor_kamar'],
+      'floor': m['lantai'],
+      'pricePerMonth': m['harga_per_bulan'],
+      'facilities': _decodeStringList(m['fasilitas']),
+      'gender': m['tipe'],
+      'photoUrl': m['url_foto'],
+      'status': appStatus,
+      // Jangan membocorkan ID penghuni ke pengguna publik yang belum login
+      'currentTenantId': isAdmin
+          ? activePid
+          : (isTenant && activePid == tenantUuid ? activePid : null),
+      'holdExpiresAt':
+          m['ditahan_sampai'] != null ? _iso(m['ditahan_sampai']) : null,
+    };
+  }).toList();
 
-  final holdsRes = await conn.execute('''
-    SELECT pm.*, k.nomor_kamar, k.harga_per_bulan,
-           pg.nama_lengkap, pg.alamat_asal, pg.nama_orang_tua, pg.no_hp_orang_tua,
-           pg.nomor_ktp, pg.url_ktp, pg.ktp_data, pg.persetujuan_ktp,
-           a.email, a.no_hp, a.password_hash,
-           pb.qr_code_url
-    FROM pemesanan pm
-    JOIN kamar k ON k.id = pm.kamar_id
-    JOIN penghuni pg ON pg.id = pm.penghuni_id
-    JOIN akun a ON a.id = pg.akun_id
-    LEFT JOIN pembayaran pb ON pb.pemesanan_id = pm.id AND pb.status = 'menunggu'
-    WHERE pm.status = 'menunggu'
-    ORDER BY pm.dibuat_pada DESC
-  ''');
+  // Pengguna publik (belum login): hanya kembalikan daftar kamar (0 data pribadi / KTP / tagihan)
+  if (!isAdmin && !isTenant) {
+    return {
+      'scope': 'public',
+      'rooms': roomsList,
+      'tenants': const [],
+      'bookingHolds': const [],
+      'invoices': const [],
+      'payments': const [],
+      'complaints': const [],
+      'announcements': const [],
+      'notifications': const [],
+    };
+  }
 
-  final invoicesRes = await conn.execute('''
-    SELECT t.*, pb.qr_code_url AS active_qr_code
-    FROM tagihan t
-    LEFT JOIN pembayaran pb ON pb.tagihan_id = t.id AND pb.status = 'menunggu'
-    ORDER BY t.jatuh_tempo ASC
-  ''');
+  final tenantsRes = isAdmin
+      ? await conn.execute('''
+          SELECT pg.*, a.email, a.no_hp, a.aktif AS akun_aktif,
+                 k.nomor_kamar AS nomor_kamar_aktif
+          FROM penghuni pg
+          JOIN akun a ON a.id = pg.akun_id
+          LEFT JOIN kamar k ON k.id = pg.kamar_id
+          WHERE pg.status IN ('aktif', 'nonaktif')
+          ORDER BY (pg.status = 'aktif') DESC, pg.dibuat_pada ASC
+        ''')
+      : await conn.execute(
+          Sql.named('''
+            SELECT pg.*, a.email, a.no_hp, a.aktif AS akun_aktif,
+                   k.nomor_kamar AS nomor_kamar_aktif
+            FROM penghuni pg
+            JOIN akun a ON a.id = pg.akun_id
+            LEFT JOIN kamar k ON k.id = pg.kamar_id
+            WHERE pg.id = @pid::uuid
+          '''),
+          parameters: {'pid': tenantUuid},
+        );
 
-  final paymentsRes = await conn.execute('''
-    SELECT pb.*,
-           t.periode_bulan AS t_bulan, t.biaya_kamar AS t_kamar, t.biaya_air AS t_air,
-           t.biaya_admin AS t_admin, t.denda AS t_denda,
-           pm.durasi_bulan AS pm_bulan
-    FROM pembayaran pb
-    LEFT JOIN tagihan t ON t.id = pb.tagihan_id
-    LEFT JOIN pemesanan pm ON pm.id = pb.pemesanan_id
-    WHERE pb.status = 'berhasil'
-    ORDER BY COALESCE(pb.dibayar_pada, pb.dibuat_pada) DESC
-  ''');
+  final holdsRes = isAdmin
+      ? await conn.execute('''
+          SELECT pm.*, k.nomor_kamar, k.harga_per_bulan,
+                 pg.nama_lengkap, pg.alamat_asal, pg.nama_orang_tua, pg.no_hp_orang_tua,
+                 pg.nomor_ktp, pg.url_ktp, pg.ktp_data, pg.persetujuan_ktp,
+                 a.email, a.no_hp,
+                 pb.qr_code_url
+          FROM pemesanan pm
+          JOIN kamar k ON k.id = pm.kamar_id
+          JOIN penghuni pg ON pg.id = pm.penghuni_id
+          JOIN akun a ON a.id = pg.akun_id
+          LEFT JOIN pembayaran pb ON pb.pemesanan_id = pm.id AND pb.status = 'menunggu'
+          WHERE pm.status = 'menunggu'
+          ORDER BY pm.dibuat_pada DESC
+        ''')
+      : null;
 
-  final complaintsRes = await conn.execute('''
-    SELECT kl.*, pg.nama_lengkap, COALESCE(k.nomor_kamar, pg.riwayat_nomor_kamar, '-') AS nomor_kamar
-    FROM keluhan kl
-    JOIN penghuni pg ON pg.id = kl.penghuni_id
-    LEFT JOIN kamar k ON k.id = kl.kamar_id
-    ORDER BY kl.dibuat_pada DESC
-  ''');
+  final invoicesRes = isAdmin
+      ? await conn.execute('''
+          SELECT t.*, pb.qr_code_url AS active_qr_code
+          FROM tagihan t
+          LEFT JOIN pembayaran pb ON pb.tagihan_id = t.id AND pb.status = 'menunggu'
+          ORDER BY t.jatuh_tempo ASC
+        ''')
+      : await conn.execute(
+          Sql.named('''
+            SELECT t.*, pb.qr_code_url AS active_qr_code
+            FROM tagihan t
+            LEFT JOIN pembayaran pb ON pb.tagihan_id = t.id AND pb.status = 'menunggu'
+            WHERE t.penghuni_id = @pid::uuid
+            ORDER BY t.jatuh_tempo ASC
+          '''),
+          parameters: {'pid': tenantUuid},
+        );
+
+  final paymentsRes = isAdmin
+      ? await conn.execute('''
+          SELECT pb.*,
+                 t.periode_bulan AS t_bulan, t.biaya_kamar AS t_kamar, t.biaya_air AS t_air,
+                 t.biaya_admin AS t_admin, t.denda AS t_denda,
+                 pm.durasi_bulan AS pm_bulan
+          FROM pembayaran pb
+          LEFT JOIN tagihan t ON t.id = pb.tagihan_id
+          LEFT JOIN pemesanan pm ON pm.id = pb.pemesanan_id
+          WHERE pb.status = 'berhasil'
+          ORDER BY COALESCE(pb.dibayar_pada, pb.dibuat_pada) DESC
+        ''')
+      : await conn.execute(
+          Sql.named('''
+            SELECT pb.*,
+                   t.periode_bulan AS t_bulan, t.biaya_kamar AS t_kamar, t.biaya_air AS t_air,
+                   t.biaya_admin AS t_admin, t.denda AS t_denda,
+                   pm.durasi_bulan AS pm_bulan
+            FROM pembayaran pb
+            LEFT JOIN tagihan t ON t.id = pb.tagihan_id
+            LEFT JOIN pemesanan pm ON pm.id = pb.pemesanan_id
+            WHERE pb.status = 'berhasil' AND pb.penghuni_id = @pid::uuid
+            ORDER BY COALESCE(pb.dibayar_pada, pb.dibuat_pada) DESC
+          '''),
+          parameters: {'pid': tenantUuid},
+        );
+
+  final complaintsRes = isAdmin
+      ? await conn.execute('''
+          SELECT kl.*, pg.nama_lengkap, COALESCE(k.nomor_kamar, pg.riwayat_nomor_kamar, '-') AS nomor_kamar
+          FROM keluhan kl
+          JOIN penghuni pg ON pg.id = kl.penghuni_id
+          LEFT JOIN kamar k ON k.id = kl.kamar_id
+          ORDER BY kl.dibuat_pada DESC
+        ''')
+      : await conn.execute(
+          Sql.named('''
+            SELECT kl.*, pg.nama_lengkap, COALESCE(k.nomor_kamar, pg.riwayat_nomor_kamar, '-') AS nomor_kamar
+            FROM keluhan kl
+            JOIN penghuni pg ON pg.id = kl.penghuni_id
+            LEFT JOIN kamar k ON k.id = kl.kamar_id
+            WHERE kl.penghuni_id = @pid::uuid
+            ORDER BY kl.dibuat_pada DESC
+          '''),
+          parameters: {'pid': tenantUuid},
+        );
 
   final annRes = await conn.execute(
     'SELECT * FROM pengumuman ORDER BY dibuat_pada DESC',
   );
-  final readsRes = await conn.execute(
-    'SELECT pengumuman_id, penghuni_id FROM pengumuman_dibaca',
-  );
-  final notifRes = await conn.execute('''
-    SELECT n.*, pg.id AS penghuni_id
-    FROM notifikasi n
-    LEFT JOIN penghuni pg ON pg.akun_id = n.akun_id
-    ORDER BY n.dibuat_pada DESC
-    LIMIT 100
-  ''');
+  final readsRes = isAdmin
+      ? await conn.execute(
+          'SELECT pengumuman_id, penghuni_id FROM pengumuman_dibaca',
+        )
+      : await conn.execute(
+          Sql.named(
+            'SELECT pengumuman_id, penghuni_id FROM pengumuman_dibaca WHERE penghuni_id = @pid::uuid',
+          ),
+          parameters: {'pid': tenantUuid},
+        );
+  final notifRes = isAdmin
+      ? await conn.execute('''
+          SELECT n.*, pg.id AS penghuni_id
+          FROM notifikasi n
+          LEFT JOIN penghuni pg ON pg.akun_id = n.akun_id
+          ORDER BY n.dibuat_pada DESC
+          LIMIT 100
+        ''')
+      : await conn.execute(
+          Sql.named('''
+            SELECT n.*, pg.id AS penghuni_id
+            FROM notifikasi n
+            LEFT JOIN penghuni pg ON pg.akun_id = n.akun_id
+            WHERE n.akun_id = @aid::uuid
+            ORDER BY n.dibuat_pada DESC
+            LIMIT 50
+          '''),
+          parameters: {'aid': session!.akunId},
+        );
 
   final readsByAnn = <String, List<String>>{};
   for (final r in readsRes) {
@@ -429,52 +910,10 @@ Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
   }
 
   return {
-    'rooms': roomsRes.map((r) {
-      final m = r.toColumnMap();
-      final dbStatus = m['status'] as String;
-      final appStatus = dbStatus == 'terisi'
-          ? 'occupied'
-          : (dbStatus == 'ditahan' ? 'held' : 'available');
-      return {
-        'id': m['id'].toString(),
-        'number': m['nomor_kamar'],
-        'floor': m['lantai'],
-        'pricePerMonth': m['harga_per_bulan'],
-        'facilities': _decodeStringList(m['fasilitas']),
-        'gender': m['tipe'],
-        'photoUrl': m['url_foto'],
-        'status': appStatus,
-        'currentTenantId': m['active_penghuni_id']?.toString(),
-        'holdExpiresAt':
-            m['ditahan_sampai'] != null ? _iso(m['ditahan_sampai']) : null,
-      };
-    }).toList(),
-    'tenants': tenantsRes.map((r) {
-      final m = r.toColumnMap();
-      final isActive =
-          (m['status'] == 'aktif') && (m['akun_aktif'] as bool? ?? true);
-      return {
-        'id': m['id'].toString(),
-        'fullName': m['nama_lengkap'],
-        'phone': m['no_hp'],
-        'email': m['email'],
-        'originAddress': m['alamat_asal'],
-        'parentName': m['nama_orang_tua'],
-        'parentPhone': m['no_hp_orang_tua'],
-        'password': m['password_hash'],
-        'ktpNumber': m['nomor_ktp'],
-        'ktpFileName': m['url_ktp'],
-        'ktpImageBase64': m['ktp_data'],
-        'ktpConsentAccepted': m['persetujuan_ktp'] ?? true,
-        'roomId': m['kamar_id']?.toString(),
-        'roomNumberSnapshot':
-            m['nomor_kamar_aktif'] ?? m['riwayat_nomor_kamar'] ?? '-',
-        'isActive': isActive,
-        'leaseStartDate': _iso(m['tanggal_masuk'] ?? m['dibuat_pada']),
-        'leaseEndDate': _iso(m['dibayar_sampai'] ?? m['dibuat_pada']),
-      };
-    }).toList(),
-    'bookingHolds': holdsRes.map((r) {
+    'scope': isAdmin ? 'admin' : 'tenant',
+    'rooms': roomsList,
+    'tenants': tenantsRes.map((r) => _serializeTenantRow(r.toColumnMap())).toList(),
+    'bookingHolds': (holdsRes ?? const []).map((r) {
       final m = r.toColumnMap();
       return {
         'id': m['id'].toString(),
@@ -488,7 +927,7 @@ Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
         'originAddress': m['alamat_asal'],
         'parentName': m['nama_orang_tua'],
         'parentPhone': m['no_hp_orang_tua'],
-        'password': m['password_hash'],
+        'password': '',
         'ktpNumber': m['nomor_ktp'],
         'ktpFileName': m['url_ktp'],
         'ktpImageBase64': m['ktp_data'],
@@ -571,6 +1010,7 @@ Future<Map<String, dynamic>> _loadBootstrap(Pool<void> conn) async {
         'category': m['kategori'],
         'description': m['deskripsi'],
         'attachmentName': m['url_foto'],
+        'attachmentImageBase64': m['foto_data'],
         'createdAt': _iso(m['dibuat_pada']),
         'status': appSt,
         'adminNote': m['catatan_admin'],
@@ -683,8 +1123,19 @@ Future<Map<String, dynamic>> _createBookingHold(
       );
     }
 
-    final expiresAt = DateTime.parse(body['expiresAt'] as String).toUtc();
-    final months = (body['months'] as int?) ?? 1;
+    // Selalu hitung batas waktu tahan 20 menit di sisi server (anti manipulasi timestamp)
+    final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 20));
+    final months = (body['months'] as num?)?.toInt() ?? 1;
+    if (!const {1, 3, 6, 12}.contains(months)) {
+      throw const HttpApiError(400, 'Durasi sewa harus 1, 3, 6, atau 12 bulan.');
+    }
+    final rawPassword = (body['password'] as String?)?.trim() ?? '';
+    if (rawPassword.isEmpty) {
+      throw const HttpApiError(400, 'Kata sandi akun wajib diisi.');
+    }
+    final storedPasswordHash = rawPassword.startsWith('sha256\$')
+        ? rawPassword
+        : EstopaDatabase.hashPassword(rawPassword);
     final total = price == 1 ? 1 : (price * months) + (35000 * months) + 4000;
     final holdUuid = EstopaDatabase.ensureUuid(body['id'] as String);
     final akunUuid = EstopaDatabase.ensureUuid('AKUN-HOLD-${body['id']}');
@@ -709,7 +1160,7 @@ Future<Map<String, dynamic>> _createBookingHold(
         'id': akunUuid,
         'email': body['email'],
         'phone': body['phone'],
-        'pwd': body['password'],
+        'pwd': storedPasswordHash,
       },
     );
 
@@ -799,12 +1250,16 @@ Future<Map<String, dynamic>> _createBookingHold(
   });
 }
 
-Future<void> _expireBookingHold(Pool<void> conn, String rawHoldId) async {
+Future<void> _expireBookingHold(
+  Pool<void> conn,
+  String rawHoldId, {
+  bool allowForce = false,
+}) async {
   await conn.runTx((s) async {
     final holdUuid = EstopaDatabase.ensureUuid(rawHoldId);
     final res = await s.execute(
       Sql.named('''
-        SELECT pm.id, pm.kamar_id, pm.status, pg.akun_id
+        SELECT pm.id, pm.kamar_id, pm.status, pg.akun_id, pm.kedaluwarsa_pada
         FROM pemesanan pm
         JOIN penghuni pg ON pg.id = pm.penghuni_id
         WHERE pm.id = @id::uuid
@@ -816,7 +1271,14 @@ Future<void> _expireBookingHold(Pool<void> conn, String rawHoldId) async {
     final kamarId = res.first[1].toString();
     final status = res.first[2] as String;
     final akunId = res.first[3].toString();
+    final expiresAt = res.first[4] as DateTime;
     if (status == 'dibayar') return;
+    if (!allowForce && expiresAt.isAfter(DateTime.now().toUtc())) {
+      throw const HttpApiError(
+        HttpStatus.forbidden,
+        'Pemesanan masih dalam masa tahan 20 menit.',
+      );
+    }
 
     await s.execute(
       Sql.named('''
@@ -1034,6 +1496,7 @@ Future<Map<String, dynamic>?> _findOpenInvoiceForAction(
   TxSession s,
   String rawInvoiceId, {
   String? roomNumber,
+  String? ownerPenghuniId,
 }) async {
   final invUuid = EstopaDatabase.ensureUuid(rawInvoiceId);
   final byId = await s.execute(
@@ -1047,7 +1510,15 @@ Future<Map<String, dynamic>?> _findOpenInvoiceForAction(
     parameters: {'id': invUuid},
   );
   if (byId.isNotEmpty) {
-    return byId.first.toColumnMap();
+    final row = byId.first.toColumnMap();
+    if (ownerPenghuniId != null &&
+        row['penghuni_id'].toString() != ownerPenghuniId) {
+      throw const HttpApiError(
+        HttpStatus.forbidden,
+        'Akses ditolak: tagihan ini bukan milik akun Anda.',
+      );
+    }
+    return row;
   }
   if (roomNumber != null && roomNumber.trim().isNotEmpty) {
     final byRoom = await s.execute(
@@ -1064,7 +1535,15 @@ Future<Map<String, dynamic>?> _findOpenInvoiceForAction(
       parameters: {'rnum': roomNumber.trim()},
     );
     if (byRoom.isNotEmpty) {
-      return byRoom.first.toColumnMap();
+      final row = byRoom.first.toColumnMap();
+      if (ownerPenghuniId != null &&
+          row['penghuni_id'].toString() != ownerPenghuniId) {
+        throw const HttpApiError(
+          HttpStatus.forbidden,
+          'Akses ditolak: tagihan kamar ini bukan milik akun Anda.',
+        );
+      }
+      return row;
     }
   }
   return null;
@@ -1075,12 +1554,14 @@ Future<void> _updateInvoiceMonths(
   String rawInvoiceId,
   int months, {
   String? roomNumber,
+  String? ownerPenghuniId,
 }) async {
   await conn.runTx((s) async {
     final m = await _findOpenInvoiceForAction(
       s,
       rawInvoiceId,
       roomNumber: roomNumber,
+      ownerPenghuniId: ownerPenghuniId,
     );
     if (m == null) return;
     final invUuid = m['id'].toString();
@@ -1121,12 +1602,14 @@ Future<void> _generateInvoiceQr(
   required String qrCode,
   required DateTime expiresAt,
   String? roomNumber,
+  String? ownerPenghuniId,
 }) async {
   await conn.runTx((s) async {
     final inv = await _findOpenInvoiceForAction(
       s,
       invoiceId,
       roomNumber: roomNumber,
+      ownerPenghuniId: ownerPenghuniId,
     );
     if (inv == null) return;
     final invUuid = inv['id'].toString();
@@ -1177,12 +1660,14 @@ Future<void> _simulateLateDay(
   Pool<void> conn,
   String rawInvoiceId, {
   String? roomNumber,
+  String? ownerPenghuniId,
 }) async {
   await conn.runTx((s) async {
     final inv = await _findOpenInvoiceForAction(
       s,
       rawInvoiceId,
       roomNumber: roomNumber,
+      ownerPenghuniId: ownerPenghuniId,
     );
     if (inv == null) return;
     final invUuid = inv['id'].toString();
@@ -1697,9 +2182,9 @@ Future<void> _createComplaint(
     await s.execute(
       Sql.named('''
         INSERT INTO keluhan (
-          id, penghuni_id, kamar_id, kategori, deskripsi, url_foto, status, dibuat_pada
+          id, penghuni_id, kamar_id, kategori, deskripsi, url_foto, foto_data, status, dibuat_pada
         ) VALUES (
-          @id::uuid, @pid::uuid, @kid::uuid, @cat, @desc, @att, 'diajukan', @dt
+          @id::uuid, @pid::uuid, @kid::uuid, @cat, @desc, @att, @fotoData, 'diajukan', @dt
         )
       '''),
       parameters: {
@@ -1709,6 +2194,7 @@ Future<void> _createComplaint(
         'cat': body['category'],
         'desc': body['description'],
         'att': body['attachmentName'],
+        'fotoData': body['attachmentImageBase64'],
         'dt': DateTime.parse(body['createdAt'] as String).toUtc(),
       },
     );
@@ -1829,8 +2315,11 @@ Future<void> _createAnnouncement(
   });
 }
 
-Future<Map<String, dynamic>> _readFormOrJson(HttpRequest req) async {
-  final raw = await utf8.decoder.bind(req).join();
+Future<Map<String, dynamic>> _readFormOrJson(
+  HttpRequest req, {
+  int maxBytes = 64 * 1024,
+}) async {
+  final raw = await _readBodyBounded(req, maxBytes);
   if (raw.trim().isEmpty) return {};
   final contentType = req.headers.contentType?.mimeType ?? '';
   if (contentType.contains('application/x-www-form-urlencoded') ||
@@ -1844,21 +2333,64 @@ Future<Map<String, dynamic>> _readFormOrJson(HttpRequest req) async {
 Future<Map<String, dynamic>> _createDuitkuInquiry(
   Pool<void> conn,
   DuitkuService duitku,
-  Map<String, dynamic> body,
-) async {
+  Map<String, dynamic> body, {
+  AuthSession? session,
+}) async {
   final type = (body['type'] as String?) ?? 'booking';
   final holdId = body['holdId'] as String?;
   final invoiceId = body['invoiceId'] as String?;
   final roomNumber = (body['roomNumber'] as String?) ?? '-';
-  final amount = (body['amount'] as num?)?.toInt() ?? 0;
   final productDetails =
       (body['productDetails'] as String?) ?? 'Pembayaran Estopa Kos Kamar $roomNumber';
   final email = (body['email'] as String?) ?? 'penghuni@estopakos.id';
   final phone = (body['phone'] as String?) ?? '081200000000';
   final customerName = (body['customerName'] as String?) ?? 'Penghuni Estopa Kos';
   final preferredMethod = (body['paymentMethod'] as String?) ?? 'SP';
-  final expiryMinutes =
-      (body['expiryMinutes'] as num?)?.toInt() ?? (type == 'booking' ? 20 : 1440);
+  final expiryMinutes = type == 'booking' ? 20 : 1440;
+
+  // Keamanan: selalu ambil nominal resmi dari database (anti manipulasi harga dari client)
+  int amount = 0;
+  if (type == 'booking') {
+    if (holdId == null || holdId.trim().isEmpty) {
+      throw const HttpApiError(400, 'ID pemesanan tidak valid.');
+    }
+    final holdUuid = EstopaDatabase.ensureUuid(holdId);
+    final holdRes = await conn.execute(
+      Sql.named(
+        "SELECT jumlah FROM pemesanan WHERE id = @id::uuid AND status = 'menunggu' LIMIT 1",
+      ),
+      parameters: {'id': holdUuid},
+    );
+    if (holdRes.isEmpty) {
+      throw const HttpApiError(
+        404,
+        'Data pemesanan tidak ditemukan atau sudah kedaluwarsa.',
+      );
+    }
+    amount = (holdRes.first[0] as num).toInt();
+  } else if (type == 'invoice') {
+    final auth = _requireAuth(session);
+    if (invoiceId == null || invoiceId.trim().isEmpty) {
+      throw const HttpApiError(400, 'ID tagihan tidak valid.');
+    }
+    await conn.runTx((s) async {
+      final inv = await _findOpenInvoiceForAction(
+        s,
+        invoiceId,
+        roomNumber: roomNumber,
+        ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
+      );
+      if (inv == null || inv['status'] == 'lunas') {
+        throw const HttpApiError(
+          404,
+          'Tagihan tidak ditemukan atau sudah lunas.',
+        );
+      }
+      amount = (inv['total_tagihan'] as num).toInt();
+    });
+  } else {
+    throw const HttpApiError(400, 'Jenis transaksi tidak didukung.');
+  }
 
   if (amount <= 0) {
     return {

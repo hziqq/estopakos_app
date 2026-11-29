@@ -24,6 +24,7 @@ class EstopaApiClient {
   );
 
   String baseUrl;
+  String? authToken;
 
   final http.Client _client = http.Client();
 
@@ -136,9 +137,11 @@ class EstopaApiClient {
         isCloud ? const Duration(seconds: 65) : const Duration(seconds: 3);
 
     final uri = Uri.parse('$targetBaseUrl$path');
+    final token = authToken?.trim();
     final headers = <String, String>{
       'Accept': 'application/json',
       if (payload != null) 'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
     final encodedBody = payload != null ? jsonEncode(payload) : null;
 
