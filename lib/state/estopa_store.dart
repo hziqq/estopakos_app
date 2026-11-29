@@ -295,7 +295,9 @@ class EstopaStore extends ChangeNotifier {
   }
 
   void _syncRemote(Future<void> Function() action) {
-    if (!_isBackendConnected) return;
+    final hasToken =
+        apiClient.authToken != null && apiClient.authToken!.trim().isNotEmpty;
+    if (!_isBackendConnected && !hasToken) return;
     unawaited(
       action().then((_) => syncFromBackend()).catchError((Object e) {
         _lastSyncError = e.toString();
@@ -1573,18 +1575,21 @@ class EstopaStore extends ChangeNotifier {
         }));
   }
 
-  void updateComplaintStatus({
+  Future<bool> updateComplaintStatus({
     required String complaintId,
     required ComplaintStatus newStatus,
     String? adminNote,
-  }) {
+  }) async {
     final cmp = _complaints.firstWhere((c) => c.id == complaintId);
     cmp.status = newStatus;
     if (adminNote != null && adminNote.trim().isNotEmpty) {
       cmp.adminNote = adminNote.trim();
     }
 
-    // FR-25: Penghuni menerima notifikasi saat status keluhan berubah
+    final notifMessage =
+        'Keluhan "${cmp.category}" Anda kini berstatus ${cmp.statusLabel}.${cmp.adminNote != null ? " Catatan Admin: ${cmp.adminNote}" : ""}';
+
+    // Penghuni menerima notifikasi saat status keluhan berubah
     _notifications.insert(
       0,
       AppNotification(
@@ -1592,20 +1597,32 @@ class EstopaStore extends ChangeNotifier {
         targetAudience: cmp.tenantId,
         channel: 'SISTEM & EMAIL',
         title: 'Status Keluhan Diperbarui: ${cmp.statusLabel}',
-        message:
-            'Keluhan "${cmp.category}" Anda kini berstatus ${cmp.statusLabel}.${cmp.adminNote != null ? " Catatan Admin: ${cmp.adminNote}" : ""}',
+        message: notifMessage,
         createdAt: DateTime.now(),
       ),
     );
     notifyListeners();
-    _syncRemote(() => apiClient.patchJson('/complaints/status', {
-          'complaintId': cmp.id,
-          'tenantId': cmp.tenantId,
-          'category': cmp.category,
-          'status': cmp.status.name,
-          'statusLabel': cmp.statusLabel,
-          'adminNote': cmp.adminNote,
-        }));
+
+    final hasToken =
+        apiClient.authToken != null && apiClient.authToken!.trim().isNotEmpty;
+    if (!_isBackendConnected && !hasToken) return true;
+    try {
+      await apiClient.patchJson('/complaints/status', {
+        'complaintId': cmp.id,
+        'tenantId': cmp.tenantId,
+        'category': cmp.category,
+        'status': cmp.status.name,
+        'statusLabel': cmp.statusLabel,
+        'adminNote': cmp.adminNote,
+        'message': notifMessage,
+      });
+      await syncFromBackend();
+      return true;
+    } catch (e) {
+      _lastSyncError = e.toString();
+      notifyListeners();
+      return false;
+    }
   }
 
   // ==================== PENGUMUMAN (FR-26 s.d. FR-28) ====================

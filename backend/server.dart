@@ -2184,17 +2184,17 @@ Future<void> _createComplaint(
         INSERT INTO keluhan (
           id, penghuni_id, kamar_id, kategori, deskripsi, url_foto, foto_data, status, dibuat_pada
         ) VALUES (
-          @id::uuid, @pid::uuid, @kid::uuid, @cat, @desc, @att, @fotoData, 'diajukan', @dt
+          @id::uuid, @pid::uuid, @kid::uuid, @cat::text, @desc::text, @att::text, @fotoData::text, 'diajukan', @dt
         )
       '''),
       parameters: {
         'id': EstopaDatabase.ensureUuid(body['id'] as String),
         'pid': penghuniUuid,
         'kid': kamarId,
-        'cat': body['category'],
-        'desc': body['description'],
-        'att': body['attachmentName'],
-        'fotoData': body['attachmentImageBase64'],
+        'cat': body['category']?.toString() ?? 'Lainnya',
+        'desc': body['description']?.toString() ?? '',
+        'att': body['attachmentName']?.toString(),
+        'fotoData': body['attachmentImageBase64']?.toString(),
         'dt': DateTime.parse(body['createdAt'] as String).toUtc(),
       },
     );
@@ -2222,24 +2222,31 @@ Future<void> _updateComplaintStatus(
   Map<String, dynamic> body,
 ) async {
   final cmpUuid = EstopaDatabase.ensureUuid(body['complaintId'] as String);
-  final appSt = body['status'] as String;
+  final appSt = (body['status'] as String?) ?? 'submitted';
   final dbSt = appSt == 'resolved'
       ? 'selesai'
       : (appSt == 'inProgress' ? 'diproses' : 'diajukan');
+  final statusLabel = appSt == 'resolved'
+      ? 'Selesai'
+      : (appSt == 'inProgress' ? 'Diproses' : 'Masuk');
+  final rawNote = body['adminNote']?.toString().trim();
+  final cleanNote = (rawNote != null && rawNote.isNotEmpty) ? rawNote : null;
+  final isDone = dbSt == 'selesai';
 
   await conn.runTx((s) async {
     await s.execute(
       Sql.named('''
         UPDATE keluhan
-        SET status = @st,
-            catatan_admin = COALESCE(@note, catatan_admin),
-            diselesaikan_pada = CASE WHEN @st = 'selesai' THEN NOW() ELSE diselesaikan_pada END
+        SET status = @st::text,
+            catatan_admin = COALESCE(@note::text, catatan_admin),
+            diselesaikan_pada = CASE WHEN @isDone::boolean THEN NOW() ELSE diselesaikan_pada END
         WHERE id = @id::uuid
       '''),
       parameters: {
         'id': cmpUuid,
         'st': dbSt,
-        'note': body['adminNote'],
+        'note': cleanNote,
+        'isDone': isDone,
       },
     );
 
@@ -2251,18 +2258,24 @@ Future<void> _updateComplaintStatus(
         parameters: {'pid': penghuniUuid},
       );
       if (akRes.isNotEmpty) {
+        final category = (body['category'] ?? '').toString();
+        final defaultMsg =
+            'Keluhan "$category" Anda kini berstatus $statusLabel.${cleanNote != null ? " Catatan Admin: $cleanNote" : ""}';
+        final msgText = (body['message']?.toString().trim().isNotEmpty == true)
+            ? body['message'].toString().trim()
+            : defaultMsg;
         await s.execute(
           Sql.named('''
             INSERT INTO notifikasi (id, akun_id, judul, isi, tipe, kirim_email)
-            VALUES (@id::uuid, @aid::uuid, @title, @msg, 'keluhan', TRUE)
+            VALUES (@id::uuid, @aid::uuid, @title::text, @msg::text, 'keluhan', TRUE)
           '''),
           parameters: {
             'id': EstopaDatabase.ensureUuid(
               'NTF-CMPU-${DateTime.now().microsecondsSinceEpoch}',
             ),
             'aid': akRes.first[0].toString(),
-            'title': 'Update Status Keluhan (${body['category'] ?? ''})',
-            'msg': body['message'] ?? 'Status keluhan telah diperbarui.',
+            'title': 'Status Keluhan: $statusLabel ($category)',
+            'msg': msgText,
           },
         );
       }

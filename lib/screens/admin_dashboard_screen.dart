@@ -81,6 +81,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Segarkan Data',
+                style: IconButton.styleFrom(
+                  backgroundColor: EstopaColors.surface,
+                  foregroundColor: EstopaColors.textPrimary,
+                ),
+                onPressed: () async {
+                  await widget.store.syncFromBackend();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+              ),
+              const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: IconButton(
@@ -2020,9 +2032,11 @@ class _AdminComplaintsTab extends StatelessWidget {
     ComplaintStatus selected = cmp.status;
     final noteCtrl = TextEditingController(text: cmp.adminNote ?? '');
     final photoBytes = _decodePhotoBytes(cmp.attachmentImageBase64);
+    bool isSaving = false;
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text('Tindak Lanjut Kamar ${cmp.roomNumber}'),
@@ -2110,13 +2124,16 @@ class _AdminComplaintsTab extends StatelessWidget {
                         child: Text('Selesai'),
                       ),
                     ],
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => selected = v);
-                    },
+                    onChanged: isSaving
+                        ? null
+                        : (v) {
+                            if (v != null) setDialogState(() => selected = v);
+                          },
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
+                    enabled: !isSaving,
                     maxLines: 3,
                     decoration: const InputDecoration(
                       labelText: 'Catatan Admin / Progres Perbaikan',
@@ -2128,19 +2145,42 @@ class _AdminComplaintsTab extends StatelessWidget {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: isSaving ? null : () => Navigator.pop(ctx),
               child: const Text('Batal'),
             ),
             FilledButton(
-              onPressed: () {
-                store.updateComplaintStatus(
-                  complaintId: cmp.id,
-                  newStatus: selected,
-                  adminNote: noteCtrl.text,
-                );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Simpan & Kirim Notif'),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setDialogState(() => isSaving = true);
+                      final ok = await store.updateComplaintStatus(
+                        complaintId: cmp.id,
+                        newStatus: selected,
+                        adminNote: noteCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? 'Status & catatan keluhan berhasil disimpan dan dikirim ke penghuni!'
+                                : 'Gagal menyinkronkan ke server (${store.lastSyncError ?? "cek koneksi"}).',
+                          ),
+                        ),
+                      );
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Simpan & Kirim Notif'),
             ),
           ],
         ),
@@ -2153,16 +2193,34 @@ class _AdminComplaintsTab extends StatelessWidget {
     final list = store.complaints;
 
     if (list.isEmpty) {
-      return const Center(
-        child: Text(
-          'Belum ada keluhan masuk.',
-          style: TextStyle(color: EstopaColors.muted),
+      return RefreshIndicator(
+        color: EstopaColors.accent,
+        onRefresh: () async {
+          await store.syncFromBackend();
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: const [
+            SizedBox(height: 120),
+            Center(
+              child: Text(
+                'Belum ada keluhan masuk.',
+                style: TextStyle(color: EstopaColors.muted),
+              ),
+            ),
+          ],
         ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+    return RefreshIndicator(
+      color: EstopaColors.accent,
+      onRefresh: () async {
+        await store.syncFromBackend();
+      },
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
       itemCount: list.length,
       itemBuilder: (context, idx) {
         final cmp = list[idx];
@@ -2333,6 +2391,7 @@ class _AdminComplaintsTab extends StatelessWidget {
           ),
         );
       },
+    ),
     );
   }
 }

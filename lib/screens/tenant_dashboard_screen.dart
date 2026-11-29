@@ -95,6 +95,18 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Segarkan Data',
+                style: IconButton.styleFrom(
+                  backgroundColor: EstopaColors.surface,
+                  foregroundColor: EstopaColors.textPrimary,
+                ),
+                onPressed: () async {
+                  await widget.store.syncFromBackend();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+              ),
+              const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(right: 10),
                 child: IconButton(
@@ -179,9 +191,15 @@ class _TenantInvoicesAndPaymentsTab extends StatelessWidget {
     final myPayments =
         store.payments.where((p) => p.tenantId == tenant.id).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-      children: [
+    return RefreshIndicator(
+      color: EstopaColors.accent,
+      onRefresh: () async {
+        await store.syncFromBackend();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+        children: [
         if (myInvoices.isEmpty)
           const Card(
             child: Padding(
@@ -295,7 +313,8 @@ class _TenantInvoicesAndPaymentsTab extends StatelessWidget {
                 ),
               ),
             ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -907,8 +926,14 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
         .where((c) => c.tenantId == widget.tenant.id)
         .toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+    return RefreshIndicator(
+      color: EstopaColors.accent,
+      onRefresh: () async {
+        await widget.store.syncFromBackend();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       children: [
         Card(
           child: Padding(
@@ -1162,6 +1187,7 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
             ),
           ],
       ],
+    ),
     );
   }
 }
@@ -1282,9 +1308,15 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
         .where((n) => n.targetAudience == tenant.id)
         .toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-      children: [
+    return RefreshIndicator(
+      color: EstopaColors.accent,
+      onRefresh: () async {
+        await store.syncFromBackend();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+        children: [
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1386,7 +1418,8 @@ class _TenantProfileAndNotifTab extends StatelessWidget {
                 isThreeLine: true,
               ),
             ),
-      ],
+        ],
+      ),
     );
   }
 }
