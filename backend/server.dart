@@ -67,20 +67,20 @@ void main() async {
 
   await for (final HttpRequest req in server) {
     req.response.headers.contentType = ContentType.json;
-    req.response.headers.add('Access-Control-Allow-Origin', '*');
-    req.response.headers.add(
+    req.response.headers.set('Access-Control-Allow-Origin', '*');
+    req.response.headers.set(
       'Access-Control-Allow-Methods',
       'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     );
-    req.response.headers.add(
+    req.response.headers.set(
       'Access-Control-Allow-Headers',
       'Content-Type, Accept, Authorization',
     );
-    // Security hardening headers
-    req.response.headers.add('X-Content-Type-Options', 'nosniff');
-    req.response.headers.add('X-Frame-Options', 'DENY');
-    req.response.headers.add('Referrer-Policy', 'no-referrer');
-    req.response.headers.add('Cache-Control', 'no-store');
+    // Security hardening headers (pakai .set agar tidak menumpuk pada defaultResponseHeaders Dart)
+    req.response.headers.set('X-Content-Type-Options', 'nosniff');
+    req.response.headers.set('X-Frame-Options', 'DENY');
+    req.response.headers.set('Referrer-Policy', 'no-referrer');
+    req.response.headers.set('Cache-Control', 'no-store');
 
     if (req.method == 'OPTIONS') {
       req.response.statusCode = HttpStatus.noContent;
