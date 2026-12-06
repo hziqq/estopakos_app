@@ -507,6 +507,16 @@ class EstopaDatabase {
       )
       ''',
       r'CREATE INDEX IF NOT EXISTS ix_pengumuman_dibaca_penghuni ON pengumuman_dibaca (penghuni_id)',
+      r'''
+      CREATE TABLE IF NOT EXISTS pengumuman_dihapus (
+        id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        pengumuman_id  UUID NOT NULL REFERENCES pengumuman(id) ON DELETE CASCADE,
+        penghuni_id    UUID NOT NULL REFERENCES penghuni(id)   ON DELETE CASCADE,
+        dihapus_pada   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (pengumuman_id, penghuni_id)
+      )
+      ''',
+      r'CREATE INDEX IF NOT EXISTS ix_pengumuman_dihapus_penghuni ON pengumuman_dihapus (penghuni_id)',
 
       // ---------------------------------------------------------------
       // 12. notifikasi

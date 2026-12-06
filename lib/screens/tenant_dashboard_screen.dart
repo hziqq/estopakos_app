@@ -64,7 +64,8 @@ class _TenantDashboardScreenState extends State<TenantDashboardScreen> {
           _TenantProfileAndNotifTab(store: widget.store, tenant: tenant),
         ];
 
-        final unreadAnnCount = widget.store.announcements
+        final unreadAnnCount = widget.store
+            .announcementsForTenant(tenant.id)
             .where((a) => !a.readByTenantIds.contains(tenant.id))
             .length;
 
@@ -460,12 +461,16 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
   }
 
   Future<void> _confirmAddLateDay(BuildContext context) async {
+    final perDayFine = CostConstants.lateFeePerDay * invoice.selectedMonths;
+    final durNote = invoice.selectedMonths > 1
+        ? ' (${invoice.selectedMonths} bln × Rp50.000 = +${AppFormatters.currency(perDayFine)}/hari)'
+        : ' (+Rp50.000/hari)';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Konfirmasi Denda Keterlambatan'),
-        content: const Text(
-          'Apakah anda ingin menambahkan 1 hari denda? (+Rp50.000/hari)',
+        content: Text(
+          'Apakah anda ingin menambahkan 1 hari denda?$durNote',
         ),
         actions: [
           TextButton(
@@ -701,7 +706,9 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                 ),
                 if (invoice.lateFeeSubtotal > 0)
                   _RowItem(
-                    'Denda (${invoice.lateDays} hari × Rp50.000)',
+                    invoice.selectedMonths > 1
+                        ? 'Denda (${invoice.lateDays} hr × Rp50.000 × ${invoice.selectedMonths} bln)'
+                        : 'Denda (${invoice.lateDays} hari × Rp50.000)',
                     AppFormatters.currency(invoice.lateFeeSubtotal),
                     isHighlight: true,
                   ),
@@ -713,9 +720,11 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                     color: EstopaColors.warningBg,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text(
-                    'Terlambat? Denda Rp50.000 per hari ditambahkan saat QR baru dibuat.',
-                    style: TextStyle(
+                  child: Text(
+                    invoice.selectedMonths > 1
+                        ? 'Terlambat? Denda Rp50.000/hari dikali durasi ${invoice.selectedMonths} bulan (${AppFormatters.currency(CostConstants.lateFeePerDay * invoice.selectedMonths)}/hari).'
+                        : 'Terlambat? Denda Rp50.000 per hari dikali durasi sewa ditambahkan saat QR baru dibuat.',
+                    style: const TextStyle(
                       fontSize: 11.5,
                       color: EstopaColors.warningText,
                       fontWeight: FontWeight.w600,
@@ -1248,12 +1257,79 @@ class _TenantComplaintsTabState extends State<_TenantComplaintsTab> {
                           ),
                         ],
                         const SizedBox(height: 6),
-                        Text(
-                          AppFormatters.dateTime(cmp.createdAt),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: EstopaColors.muted,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              AppFormatters.dateTime(cmp.createdAt),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: EstopaColors.muted,
+                              ),
+                            ),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: EstopaColors.dangerText,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                              ),
+                              onPressed: () async {
+                                final confirmed = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Hapus Keluhan?'),
+                                    content: Text(
+                                      'Keluhan "${cmp.category}" akan dihapus permanen dari daftar keluhan Anda.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Batal'),
+                                      ),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor:
+                                              EstopaColors.dangerText,
+                                        ),
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Hapus'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirmed != true) return;
+                                final ok = await widget.store.deleteComplaint(
+                                  cmp.id,
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: ok
+                                        ? const Color(0xFF0F6B58)
+                                        : Colors.red.shade700,
+                                    content: Text(
+                                      ok
+                                          ? 'Keluhan berhasil dihapus.'
+                                          : 'Gagal menghapus keluhan di server. Coba lagi.',
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 16,
+                              ),
+                              label: const Text(
+                                'Hapus',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1280,90 +1356,182 @@ class _TenantAnnouncementsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = store.announcements;
+    final list = store.announcementsForTenant(tenant.id);
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-      itemCount: list.length,
-      itemBuilder: (context, index) {
-        final ann = list[index];
-        final isRead = ann.readByTenantIds.contains(tenant.id);
-
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: isRead ? EstopaColors.border : EstopaColors.accent,
-              width: isRead ? 1 : 1.5,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    if (list.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: () => store.syncFromBackend(),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 28, 18, 24),
+          children: const [
+            Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
                   children: [
                     Icon(
-                      isRead
-                          ? Icons.drafts_outlined
-                          : Icons.notifications_active_rounded,
-                      size: 18,
-                      color:
-                          isRead ? EstopaColors.muted : EstopaColors.accent,
+                      Icons.campaign_outlined,
+                      size: 36,
+                      color: EstopaColors.muted,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        ann.title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14.5,
-                          color: EstopaColors.textPrimary,
-                        ),
+                    SizedBox(height: 8),
+                    Text(
+                      'Belum ada pengumuman.',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: EstopaColors.muted,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    isRead
-                        ? EstopaStatusBadge.success('Dibaca')
-                        : EstopaStatusBadge.warning('Baru'),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  AppFormatters.dateTime(ann.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: EstopaColors.muted,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => store.syncFromBackend(),
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+        itemCount: list.length,
+        itemBuilder: (context, index) {
+          final ann = list[index];
+          final isRead = ann.readByTenantIds.contains(tenant.id);
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: isRead ? EstopaColors.border : EstopaColors.accent,
+                width: isRead ? 1 : 1.5,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isRead
+                            ? Icons.drafts_outlined
+                            : Icons.notifications_active_rounded,
+                        size: 18,
+                        color:
+                            isRead ? EstopaColors.muted : EstopaColors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ann.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                            color: EstopaColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      isRead
+                          ? EstopaStatusBadge.success('Dibaca')
+                          : EstopaStatusBadge.warning('Baru'),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  ann.content,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: EstopaColors.textPrimary,
-                    height: 1.4,
-                  ),
-                ),
-                if (!isRead) ...[
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.icon(
-                      onPressed: () =>
-                          store.markAnnouncementRead(ann.id, tenant.id),
-                      icon: const Icon(Icons.done_all_rounded, size: 16),
-                      label: const Text('Tandai Sudah Dibaca'),
+                  const SizedBox(height: 6),
+                  Text(
+                    AppFormatters.dateTime(ann.createdAt),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: EstopaColors.muted,
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Text(
+                    ann.content,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: EstopaColors.textPrimary,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: EstopaColors.dangerText,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Hapus Pengumuman?'),
+                              content: Text(
+                                'Pengumuman "${ann.title}" akan dihapus dari daftar Anda.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Batal'),
+                                ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: EstopaColors.dangerText,
+                                  ),
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Hapus'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          final ok = await store.deleteAnnouncement(
+                            ann.id,
+                            forTenantId: tenant.id,
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              backgroundColor: ok
+                                  ? const Color(0xFF0F6B58)
+                                  : Colors.red.shade700,
+                              content: Text(
+                                ok
+                                    ? 'Pengumuman dihapus dari daftar Anda.'
+                                    : 'Gagal menghapus pengumuman di server.',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('Hapus'),
+                      ),
+                      if (!isRead) ...[
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              store.markAnnouncementRead(ann.id, tenant.id),
+                          icon: const Icon(Icons.done_all_rounded, size: 16),
+                          label: const Text('Tandai Sudah Dibaca'),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
-              ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

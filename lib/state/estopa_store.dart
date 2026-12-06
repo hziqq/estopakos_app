@@ -46,6 +46,7 @@ class EstopaStore extends ChangeNotifier {
   final List<AppNotification> _notifications = [];
   final Set<String> _processedWebhookKeys = {};
   final Map<String, String> _pendingPlainPasswords = {};
+  final Map<String, Set<String>> _dismissedAnnouncementsByTenant = {};
   final EstopaApiClient apiClient = EstopaApiClient();
 
   String? pendingPlainPasswordFor({String? holdId, String? email}) {
@@ -317,6 +318,17 @@ class EstopaStore extends ChangeNotifier {
   List<ExpenseRecord> get expenses => List.unmodifiable(_expenses);
   List<Complaint> get complaints => List.unmodifiable(_complaints);
   List<Announcement> get announcements => List.unmodifiable(_announcements);
+
+  /// Daftar pengumuman yang terlihat oleh penghuni tertentu (tidak termasuk yang sudah dihapus penghuni tsb).
+  List<Announcement> announcementsForTenant(String tenantId) {
+    final hidden = _dismissedAnnouncementsByTenant[tenantId];
+    if (hidden == null || hidden.isEmpty) {
+      return List.unmodifiable(_announcements);
+    }
+    return List.unmodifiable(
+      _announcements.where((a) => !hidden.contains(a.id)),
+    );
+  }
   List<AppNotification> get notifications => List.unmodifiable(_notifications);
 
   List<Room> get availableRooms =>
@@ -818,6 +830,127 @@ class EstopaStore extends ChangeNotifier {
     return hold;
   }
 
+  /// Versi async untuk UI pemesanan: menunggu konfirmasi nyata dari server PostgreSQL
+  /// agar jika email/HP sudah terdaftar, validasi gagal, atau kamar sedang ditahan,
+  /// error aslinya langsung tampil di form (tidak membuka halaman QR kosong/404).
+  Future<BookingHold> createBookingHoldAsync({
+    required Room room,
+    required int months,
+    required String fullName,
+    required String phone,
+    required String email,
+    required String originAddress,
+    required String parentName,
+    required String parentPhone,
+    required String password,
+    required String ktpNumber,
+    required String ktpFileName,
+    String? ktpImageBase64,
+    required bool ktpConsent,
+  }) async {
+    if (room.status != RoomStatus.available) {
+      throw StateError(
+        'Kamar ${room.number} tidak tersedia untuk dipesan (status: ${room.statusLabel}).',
+      );
+    }
+    if (!ktpConsent) {
+      throw StateError(
+        'Calon penghuni wajib menyetujui penyimpanan dokumen KTP.',
+      );
+    }
+    final now = DateTime.now();
+    final expiresAt =
+        now.add(const Duration(minutes: CostConstants.bookingHoldMinutes));
+    final holdId = 'BKG-${now.microsecondsSinceEpoch.toString().substring(8)}';
+    final total = CostConstants.calculateTotal(
+      roomPricePerMonth: room.pricePerMonth,
+      months: months,
+    );
+    final hashedPassword = PasswordSecurity.hashPassword(password);
+    final qrPayload =
+        'QRIS-BOOKING-ESTOPA-$holdId-RM${room.number}-RP$total-EXP20M';
+
+    final payload = {
+      'id': holdId,
+      'roomId': room.id,
+      'roomNumber': room.number,
+      'roomPricePerMonth': room.pricePerMonth,
+      'months': months,
+      'fullName': fullName.trim(),
+      'phone': phone.trim(),
+      'email': email.trim(),
+      'originAddress': originAddress.trim(),
+      'parentName': parentName.trim(),
+      'parentPhone': parentPhone.trim(),
+      'password': hashedPassword,
+      'ktpNumber': ktpNumber.trim(),
+      'ktpFileName': ktpFileName,
+      'ktpImageBase64': ktpImageBase64,
+      'ktpConsent': ktpConsent,
+      'createdAt': now.toIso8601String(),
+      'expiresAt': expiresAt.toIso8601String(),
+      'qrPayload': qrPayload,
+    };
+
+    String effectiveHoldId = holdId;
+    try {
+      final res = await apiClient.postJson('/bookings', payload);
+      final serverId = res['id']?.toString().trim();
+      if (serverId != null && serverId.isNotEmpty) {
+        effectiveHoldId = serverId;
+      }
+      _isBackendConnected = true;
+      _lastSyncError = null;
+    } on EstopaApiException catch (e) {
+      _lastSyncError = e.message;
+      if (e.statusCode != null) {
+        // Server merespons langsung dengan pesan penolakan/validasi yang jelas
+        throw StateError(e.message);
+      }
+      throw StateError(
+        'Server backend sedang sibuk atau koneksi internet terputus. Coba lagi beberapa detik lagi.',
+      );
+    } catch (e) {
+      _lastSyncError = e.toString();
+      throw StateError(
+        'Gagal terhubung ke server Estopa Kos. Pastikan koneksi internet aktif lalu coba lagi.',
+      );
+    }
+
+    room.status = RoomStatus.held;
+    room.holdExpiresAt = expiresAt;
+    final hold = BookingHold(
+      id: effectiveHoldId,
+      roomId: room.id,
+      roomNumber: room.number,
+      roomPricePerMonth: room.pricePerMonth,
+      months: months,
+      fullName: fullName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      originAddress: originAddress.trim(),
+      parentName: parentName.trim(),
+      parentPhone: parentPhone.trim(),
+      password: hashedPassword,
+      ktpNumber: ktpNumber.trim(),
+      ktpFileName: ktpFileName,
+      ktpImageBase64: ktpImageBase64,
+      ktpConsent: ktpConsent,
+      createdAt: now,
+      expiresAt: expiresAt,
+      qrPayload: qrPayload,
+    );
+    _pendingPlainPasswords[holdId] = password;
+    _pendingPlainPasswords[effectiveHoldId] = password;
+    _pendingPlainPasswords[hold.email.toLowerCase()] = password;
+    _bookingHolds.insert(0, hold);
+    notifyListeners();
+    final bgSync = syncFromBackend();
+    _pendingBookingSync = bgSync;
+    unawaited(bgSync);
+    return hold;
+  }
+
   /// FR-15 & NFR-04: Jika waktu 20 menit habis, QR hangus, kamar kembali kosong, data sementara & KTP dihapus.
   void expireBookingHold(String holdId, [BookingHold? fallbackHold]) {
     int idx = _bookingHolds.indexWhere((b) => b.id == holdId);
@@ -1099,6 +1232,14 @@ class EstopaStore extends ChangeNotifier {
         'paymentMethod': 'SP',
         'expiryMinutes': expiryMinutes,
       });
+    } on EstopaApiException catch (e) {
+      return {
+        'success': false,
+        'statusCode': e.statusCode != null ? 'HTTP_${e.statusCode}' : 'OFFLINE',
+        'statusMessage': e.statusCode != null
+            ? e.message
+            : 'Server backend tidak terjangkau (${e.message})',
+      };
     } catch (e) {
       return {
         'success': false,
@@ -1219,6 +1360,10 @@ class EstopaStore extends ChangeNotifier {
     inv.activeQrCode = null;
     inv.qrExpiresAt = null;
 
+    final perDayFine = CostConstants.lateFeePerDay * inv.selectedMonths;
+    final periodNote = inv.selectedMonths > 1
+        ? ' (${AppFormatters.currency(perDayFine)}/hari untuk durasi ${inv.selectedMonths} bln)'
+        : ' (Rp50.000/hari)';
     _notifications.insert(
       0,
       AppNotification(
@@ -1227,7 +1372,7 @@ class EstopaStore extends ChangeNotifier {
         channel: 'SISTEM & EMAIL',
         title: 'Status Tagihan Terlambat (${inv.lateDays} Hari)',
         message:
-            'Tagihan Kamar ${inv.roomNumber} terlambat ${inv.lateDays} hari. Denda akumulasi: ${AppFormatters.currency(inv.lateFeeSubtotal)} (Rp50.000/hari). Buat QR baru untuk membayar.',
+            'Tagihan Kamar ${inv.roomNumber} terlambat ${inv.lateDays} hari. Denda akumulasi: ${AppFormatters.currency(inv.lateFeeSubtotal)}$periodNote. Buat QR baru untuk membayar.',
         createdAt: DateTime.now(),
       ),
     );
@@ -1584,7 +1729,7 @@ class EstopaStore extends ChangeNotifier {
   }) {
     final now = DateTime.now();
     final cmp = Complaint(
-      id: 'CMP-${now.microsecondsSinceEpoch.toString().substring(8)}',
+      id: 'CMP-${now.microsecondsSinceEpoch.toString().substring(8)}-${++_localIdSeq}',
       tenantId: tenant.id,
       tenantName: tenant.fullName,
       roomNumber: tenant.roomNumberSnapshot,
@@ -1673,6 +1818,38 @@ class EstopaStore extends ChangeNotifier {
     }
   }
 
+  /// Hapus keluhan (penghuni hanya boleh menghapus keluhannya sendiri; admin bisa hapus semua).
+  Future<bool> deleteComplaint(String complaintId) async {
+    final idx = _complaints.indexWhere((c) => c.id == complaintId);
+    if (idx == -1) return false;
+    final target = _complaints[idx];
+    if (_currentUserRole == UserRole.tenant &&
+        _currentTenant != null &&
+        target.tenantId != _currentTenant!.id) {
+      return false;
+    }
+
+    _complaints.removeAt(idx);
+    notifyListeners();
+
+    final hasToken =
+        apiClient.authToken != null && apiClient.authToken!.trim().isNotEmpty;
+    if (!_isBackendConnected && !hasToken) return true;
+    try {
+      await apiClient.postJson('/complaints/delete', {
+        'complaintId': complaintId,
+      });
+      await syncFromBackend();
+      return true;
+    } catch (e) {
+      // Kembalikan item jika gagal terhapus di server
+      _complaints.insert(idx.clamp(0, _complaints.length), target);
+      _lastSyncError = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   // ==================== PENGUMUMAN (FR-26 s.d. FR-28) ====================
   void createAnnouncement({
     required String title,
@@ -1680,7 +1857,7 @@ class EstopaStore extends ChangeNotifier {
   }) {
     final now = DateTime.now();
     final ann = Announcement(
-      id: 'ANN-${now.microsecondsSinceEpoch.toString().substring(8)}',
+      id: 'ANN-${now.microsecondsSinceEpoch.toString().substring(8)}-${++_localIdSeq}',
       title: title.trim(),
       content: content.trim(),
       createdAt: now,
@@ -1720,6 +1897,59 @@ class EstopaStore extends ChangeNotifier {
             'announcementId': announcementId,
             'tenantId': tenantId,
           }));
+    }
+  }
+
+  /// Hapus pengumuman:
+  /// - Jika [forTenantId] diisi (sisi Penghuni), hanya dihapus/disembunyikan untuk akun penghuni tersebut.
+  /// - Jika Admin ([forTenantId] null & role admin), dihapus permanen untuk semua penghuni.
+  Future<bool> deleteAnnouncement(
+    String announcementId, {
+    String? forTenantId,
+  }) async {
+    final effectiveTenantId = forTenantId ??
+        (_currentUserRole == UserRole.tenant ? _currentTenant?.id : null);
+    final hasToken =
+        apiClient.authToken != null && apiClient.authToken!.trim().isNotEmpty;
+
+    if (effectiveTenantId != null) {
+      final set = _dismissedAnnouncementsByTenant.putIfAbsent(
+        effectiveTenantId,
+        () => <String>{},
+      );
+      final added = set.add(announcementId);
+      notifyListeners();
+      if (!_isBackendConnected && !hasToken) return true;
+      try {
+        await apiClient.postJson('/announcements/delete', {
+          'announcementId': announcementId,
+        });
+        await syncFromBackend();
+        return true;
+      } catch (e) {
+        if (added) set.remove(announcementId);
+        _lastSyncError = e.toString();
+        notifyListeners();
+        return false;
+      }
+    }
+
+    final idx = _announcements.indexWhere((a) => a.id == announcementId);
+    if (idx == -1) return false;
+    final removed = _announcements.removeAt(idx);
+    notifyListeners();
+    if (!_isBackendConnected && !hasToken) return true;
+    try {
+      await apiClient.postJson('/announcements/delete', {
+        'announcementId': announcementId,
+      });
+      await syncFromBackend();
+      return true;
+    } catch (e) {
+      _announcements.insert(idx.clamp(0, _announcements.length), removed);
+      _lastSyncError = e.toString();
+      notifyListeners();
+      return false;
     }
   }
 }

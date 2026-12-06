@@ -10,6 +10,7 @@ import 'package:cntohaplikasi/screens/login_screen.dart';
 import 'package:cntohaplikasi/screens/tenant_dashboard_screen.dart';
 import 'package:cntohaplikasi/state/estopa_store.dart';
 import 'package:cntohaplikasi/utils/security.dart';
+import 'package:cntohaplikasi/utils/validators.dart';
 
 void main() {
   group('Estopa Kos PRD Unit & Edge-Case Tests (B-20)', () {
@@ -607,4 +608,125 @@ void main() {
       expect(find.text('Nama Baru Teruji'), findsOneWidget);
     },
   );
+
+  test('Revisi Denda: denda terlambat ikut dikali durasi sewa (1/3/6/12 bln)', () {
+    expect(CostConstants.calculateLateFee(lateDays: 2, months: 1), 100000);
+    expect(CostConstants.calculateLateFee(lateDays: 2, months: 3), 300000);
+    expect(CostConstants.calculateLateFee(lateDays: 2, months: 6), 600000);
+    expect(CostConstants.calculateLateFee(lateDays: 2, months: 12), 1200000);
+
+    final totalYearlyLate = CostConstants.calculateTotal(
+      roomPricePerMonth: 900000,
+      months: 12,
+      lateDays: 1,
+    );
+    expect(totalYearlyLate, (900000 * 12) + (35000 * 12) + 4000 + (50000 * 12));
+
+    final store = EstopaStore();
+    final room = store.availableRooms.first;
+    store.addTenantByAdmin(
+      fullName: 'Penghuni Denda',
+      phone: '081234561111',
+      email: 'denda@gmail.com',
+      originAddress: 'Medan',
+      parentName: 'Ortu',
+      parentPhone: '081334561111',
+      password: 'password123',
+      ktpNumber: '1271010101011234',
+      roomId: room.id,
+      monthsPaid: 1,
+    );
+    final t = store.tenants.firstWhere((x) => x.email == 'denda@gmail.com');
+    final inv = store.invoices.firstWhere((i) => i.tenantId == t.id);
+    store.simulateAddLateDay(inv.id);
+    expect(inv.lateFeeSubtotal, 50000);
+    store.updateInvoiceMonths(inv.id, 12);
+    expect(inv.lateFeeSubtotal, 600000);
+  });
+
+  test('Revisi Validasi: No. HP 11-13 digit, Email @ + domain valid, NIK tepat 16 digit', () {
+    // Nomor HP
+    expect(EstopaValidators.validatePhone('08123'), isNotNull);
+    expect(EstopaValidators.validatePhone('08123456789012'), isNotNull);
+    expect(EstopaValidators.validatePhone('0812abc67890'), isNotNull);
+    expect(EstopaValidators.validatePhone('000000000000'), isNotNull);
+    expect(EstopaValidators.validatePhone('08123456789'), isNull);
+    expect(EstopaValidators.validatePhone('081234567890'), isNull);
+    expect(EstopaValidators.validatePhone('0812345678901'), isNull);
+
+    // Email
+    expect(EstopaValidators.validateEmail('asal'), isNotNull);
+    expect(EstopaValidators.validateEmail('asal@'), isNotNull);
+    expect(EstopaValidators.validateEmail('asal@gmail'), isNotNull);
+    expect(EstopaValidators.validateEmail('asal@gmail.xyz'), isNotNull);
+    expect(EstopaValidators.validateEmail('nama@gmail.com'), isNull);
+    expect(EstopaValidators.validateEmail('mhs@polmed.ac.id'), isNull);
+    expect(EstopaValidators.validateEmail('cs@estopakos.co.id'), isNull);
+    expect(EstopaValidators.validateEmail('info@estopakos.id'), isNull);
+
+    // NIK KTP
+    expect(EstopaValidators.validateNik('12345678'), isNotNull);
+    expect(EstopaValidators.validateNik('127101010101000'), isNotNull);
+    expect(EstopaValidators.validateNik('12710101010100012'), isNotNull);
+    expect(EstopaValidators.validateNik('1111111111111111'), isNotNull);
+    expect(EstopaValidators.validateNik('1271010101010001'), isNull);
+  });
+
+  test('Revisi Hapus: Admin hapus pengumuman global, Penghuni hapus pengumuman sendiri & keluhan sendiri', () async {
+    final store = EstopaStore();
+    store.addTenantByAdmin(
+      fullName: 'Penghuni Satu',
+      phone: '081211112222',
+      email: 'satu@gmail.com',
+      originAddress: 'Medan',
+      parentName: 'Ortu 1',
+      parentPhone: '081311112222',
+      password: 'password123',
+      ktpNumber: '1271010101012221',
+      roomId: store.availableRooms[0].id,
+      monthsPaid: 1,
+    );
+    store.addTenantByAdmin(
+      fullName: 'Penghuni Dua',
+      phone: '081211113333',
+      email: 'dua@gmail.com',
+      originAddress: 'Medan',
+      parentName: 'Ortu 2',
+      parentPhone: '081311113333',
+      password: 'password123',
+      ktpNumber: '1271010101013332',
+      roomId: store.availableRooms[0].id,
+      monthsPaid: 1,
+    );
+    final t1 = store.tenants.firstWhere((x) => x.email == 'satu@gmail.com');
+    final t2 = store.tenants.firstWhere((x) => x.email == 'dua@gmail.com');
+
+    store.createAnnouncement(title: 'Info Air', content: 'Pompa dicek');
+    final ann = store.announcements.first;
+
+    // Penghuni 1 hapus pengumuman -> hilang untuk Penghuni 1, masih ada untuk Penghuni 2 & Admin
+    final dismissed = await store.deleteAnnouncement(ann.id, forTenantId: t1.id);
+    expect(dismissed, isTrue);
+    expect(store.announcementsForTenant(t1.id).where((a) => a.id == ann.id), isEmpty);
+    expect(store.announcementsForTenant(t2.id).where((a) => a.id == ann.id), isNotEmpty);
+    expect(store.announcements.where((a) => a.id == ann.id), isNotEmpty);
+
+    // Admin hapus pengumuman -> hilang untuk semua
+    final deletedGlobal = await store.deleteAnnouncement(ann.id);
+    expect(deletedGlobal, isTrue);
+    expect(store.announcements.where((a) => a.id == ann.id), isEmpty);
+    expect(store.announcementsForTenant(t2.id).where((a) => a.id == ann.id), isEmpty);
+
+    // Keluhan: Penghuni 1 tidak boleh hapus keluhan Penghuni 2, tapi boleh hapus keluhannya sendiri
+    store.createComplaint(tenant: t1, category: 'Air', description: 'Mati');
+    store.createComplaint(tenant: t2, category: 'Wi-Fi', description: 'Lemot');
+    final cmp1 = store.complaints.firstWhere((c) => c.tenantId == t1.id);
+    final cmp2 = store.complaints.firstWhere((c) => c.tenantId == t2.id);
+
+    store.login('satu@gmail.com', 'password123');
+    expect(await store.deleteComplaint(cmp2.id), isFalse);
+    expect(store.complaints.where((c) => c.id == cmp2.id), isNotEmpty);
+    expect(await store.deleteComplaint(cmp1.id), isTrue);
+    expect(store.complaints.where((c) => c.id == cmp1.id), isEmpty);
+  });
 }

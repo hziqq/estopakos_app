@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../state/estopa_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/validators.dart';
 import '../widgets/qris_box.dart';
 import 'login_screen.dart';
 
@@ -43,6 +44,7 @@ class _RoomDetailAndBookingScreenState
   String? _uploadedKtpFileName;
   Uint8List? _uploadedKtpBytes;
   bool _ktpConsent = false;
+  bool _isSubmittingBooking = false;
 
   @override
   void dispose() {
@@ -124,7 +126,8 @@ class _RoomDetailAndBookingScreenState
     );
   }
 
-  void _submitBooking() {
+  Future<void> _submitBooking() async {
+    if (_isSubmittingBooking) return;
     if (!_formKey.currentState!.validate()) return;
     if (_uploadedKtpFileName == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -145,34 +148,59 @@ class _RoomDetailAndBookingScreenState
       return;
     }
 
-    final hold = widget.store.createBookingHold(
-      room: widget.room,
-      months: _selectedMonths,
-      fullName: _nameCtrl.text,
-      phone: _phoneCtrl.text,
-      email: _emailCtrl.text,
-      originAddress: _addressCtrl.text,
-      parentName: _parentNameCtrl.text,
-      parentPhone: _parentPhoneCtrl.text,
-      password: _passwordCtrl.text,
-      ktpNumber: _ktpNumberCtrl.text,
-      ktpFileName: _uploadedKtpFileName!,
-      ktpImageBase64: _uploadedKtpBytes == null
-          ? null
-          : base64Encode(_uploadedKtpBytes!),
-      ktpConsent: _ktpConsent,
-    );
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => BookingQrPaymentScreen(
-          store: widget.store,
-          hold: hold,
-          plainPassword: _passwordCtrl.text.trim(),
+    setState(() => _isSubmittingBooking = true);
+    try {
+      final hold = await widget.store.createBookingHoldAsync(
+        room: widget.room,
+        months: _selectedMonths,
+        fullName: _nameCtrl.text,
+        phone: _phoneCtrl.text,
+        email: _emailCtrl.text,
+        originAddress: _addressCtrl.text,
+        parentName: _parentNameCtrl.text,
+        parentPhone: _parentPhoneCtrl.text,
+        password: _passwordCtrl.text,
+        ktpNumber: _ktpNumberCtrl.text,
+        ktpFileName: _uploadedKtpFileName!,
+        ktpImageBase64: _uploadedKtpBytes == null
+            ? null
+            : base64Encode(_uploadedKtpBytes!),
+        ktpConsent: _ktpConsent,
+      );
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BookingQrPaymentScreen(
+            store: widget.store,
+            hold: hold,
+            plainPassword: _passwordCtrl.text.trim(),
+          ),
         ),
-      ),
-    );
+      );
+    } on StateError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 5),
+          content: Text(e.message),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 5),
+          content: Text('Gagal memproses pemesanan: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmittingBooking = false);
+      }
+    }
   }
 
   @override
@@ -413,6 +441,7 @@ class _RoomDetailAndBookingScreenState
             else
               Form(
                 key: _formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -438,12 +467,17 @@ class _RoomDetailAndBookingScreenState
                     TextFormField(
                       controller: _phoneCtrl,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: EstopaValidators.phoneInputFormatters(),
+                      maxLength: 13,
                       decoration: const InputDecoration(
                         labelText: 'Nomor HP (WhatsApp)',
+                        hintText: 'Contoh: 081234567890 (11–13 digit)',
                         prefixIcon: Icon(Icons.phone_android),
                       ),
-                      validator: (v) =>
-                          v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
+                      validator: (v) => EstopaValidators.validatePhone(
+                        v,
+                        label: 'Nomor HP',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -451,11 +485,10 @@ class _RoomDetailAndBookingScreenState
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
                         labelText: 'Email Aktif',
+                        hintText: 'Contoh: nama@gmail.com',
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
-                      validator: (v) => v == null || !v.contains('@')
-                          ? 'Email tidak valid'
-                          : null,
+                      validator: (v) => EstopaValidators.validateEmail(v),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -481,24 +514,30 @@ class _RoomDetailAndBookingScreenState
                     TextFormField(
                       controller: _parentPhoneCtrl,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: EstopaValidators.phoneInputFormatters(),
+                      maxLength: 13,
                       decoration: const InputDecoration(
                         labelText: 'No. HP Orang Tua (Darurat)',
+                        hintText: 'Contoh: 081234567890 (11–13 digit)',
                         prefixIcon: Icon(Icons.call_outlined),
                       ),
-                      validator: (v) =>
-                          v == null || v.trim().isEmpty ? 'Wajib diisi' : null,
+                      validator: (v) => EstopaValidators.validatePhone(
+                        v,
+                        label: 'No. HP Orang Tua',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _ktpNumberCtrl,
                       keyboardType: TextInputType.number,
+                      inputFormatters: EstopaValidators.nikInputFormatters(),
+                      maxLength: 16,
                       decoration: const InputDecoration(
-                        labelText: 'NIK KTP (16 Digit)',
+                        labelText: 'NIK KTP (Tepat 16 Digit)',
+                        hintText: 'Masukkan 16 digit angka sesuai KTP',
                         prefixIcon: Icon(Icons.badge_outlined),
                       ),
-                      validator: (v) => v == null || v.trim().length < 8
-                          ? 'Masukkan NIK KTP'
-                          : null,
+                      validator: (v) => EstopaValidators.validateNik(v),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -711,14 +750,37 @@ class _RoomDetailAndBookingScreenState
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        onPressed: _submitBooking,
-                        child: const Text(
-                          'Pesan Kamar Ini',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                        onPressed:
+                            _isSubmittingBooking ? null : _submitBooking,
+                        child: _isSubmittingBooking
+                            ? const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text(
+                                    'Memproses Pemesanan...',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : const Text(
+                                'Pesan Kamar Ini',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                       ),
                     ),
                   ],

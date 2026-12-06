@@ -315,11 +315,41 @@ void main() async {
         final body = await _readJson(req, maxBytes: 32 * 1024);
         await _updateComplaintStatus(db.conn, body);
         req.response.write(jsonEncode({'status': 'updated'}));
+      } else if (method == 'POST' && path == '/api/complaints/delete') {
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final rawId = (body['complaintId'] as String?)?.trim() ?? '';
+        if (rawId.isEmpty) {
+          throw const HttpApiError(400, 'ID keluhan wajib diisi.');
+        }
+        await _deleteComplaint(
+          db.conn,
+          rawId,
+          ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
+        );
+        req.response.write(jsonEncode({'status': 'deleted'}));
       } else if (method == 'POST' && path == '/api/announcements') {
         _requireAdmin(session);
         final body = await _readJson(req, maxBytes: 64 * 1024);
         await _createAnnouncement(db.conn, body);
         req.response.write(jsonEncode({'status': 'created'}));
+      } else if (method == 'POST' && path == '/api/announcements/delete') {
+        final auth = _requireAuth(session);
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final rawId = (body['announcementId'] as String?)?.trim() ?? '';
+        if (rawId.isEmpty) {
+          throw const HttpApiError(400, 'ID pengumuman wajib diisi.');
+        }
+        if (auth.isAdmin) {
+          await _deleteAnnouncementForAll(db.conn, rawId);
+        } else {
+          await _dismissAnnouncementForTenant(
+            db.conn,
+            announcementId: rawId,
+            penghuniId: auth.penghuniId!,
+          );
+        }
+        req.response.write(jsonEncode({'status': 'deleted'}));
       } else if (method == 'POST' && path == '/api/announcements/read') {
         final auth = _requireAuth(session);
         final body = await _readJson(req, maxBytes: 16 * 1024);
@@ -885,9 +915,22 @@ Future<Map<String, dynamic>> _loadBootstrap(
           parameters: {'pid': tenantUuid},
         );
 
-  final annRes = await conn.execute(
-    'SELECT * FROM pengumuman ORDER BY dibuat_pada DESC',
-  );
+  final annRes = isAdmin
+      ? await conn.execute(
+          'SELECT * FROM pengumuman ORDER BY dibuat_pada DESC',
+        )
+      : await conn.execute(
+          Sql.named('''
+            SELECT p.*
+            FROM pengumuman p
+            WHERE NOT EXISTS (
+              SELECT 1 FROM pengumuman_dihapus pd
+              WHERE pd.pengumuman_id = p.id AND pd.penghuni_id = @pid::uuid
+            )
+            ORDER BY p.dibuat_pada DESC
+          '''),
+          parameters: {'pid': tenantUuid},
+        );
   final readsRes = isAdmin
       ? await conn.execute(
           'SELECT pengumuman_id, penghuni_id FROM pengumuman_dibaca',
@@ -1063,10 +1106,90 @@ Future<Map<String, dynamic>> _loadBootstrap(
   };
 }
 
+final RegExp _digitsOnlyRegex = RegExp(r'^[0-9]+$');
+final RegExp _allSameDigitRegex = RegExp(r'^(\d)\1+$');
+final RegExp _validEmailRegex = RegExp(
+  r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:com|co\.id|ac\.id|id|net|org)$',
+  caseSensitive: false,
+);
+
+String _assertValidPhone(
+  dynamic raw, {
+  String label = 'Nomor HP',
+  bool required = true,
+}) {
+  final value = (raw ?? '').toString().trim();
+  if (value.isEmpty) {
+    if (required) {
+      throw HttpApiError(400, '$label wajib diisi.');
+    }
+    return '';
+  }
+  if (!_digitsOnlyRegex.hasMatch(value)) {
+    throw HttpApiError(400, '$label hanya boleh berisi angka.');
+  }
+  if (value.length < 11 || value.length > 13) {
+    throw HttpApiError(400, '$label harus terdiri dari 11 sampai 13 digit angka.');
+  }
+  if (_allSameDigitRegex.hasMatch(value)) {
+    throw HttpApiError(400, '$label tidak valid (jangan isi angka yang sama semua).');
+  }
+  return value;
+}
+
+String _assertValidEmail(dynamic raw, {bool required = true}) {
+  final value = (raw ?? '').toString().trim();
+  if (value.isEmpty) {
+    if (required) {
+      throw const HttpApiError(400, 'Email wajib diisi.');
+    }
+    return '';
+  }
+  if (value.contains(' ') || !_validEmailRegex.hasMatch(value)) {
+    throw const HttpApiError(
+      400,
+      'Format email tidak valid (wajib ada @ dan domain seperti .com, .co.id, .ac.id, .id, .net, .org).',
+    );
+  }
+  return value;
+}
+
+String _assertValidNik(dynamic raw, {bool required = true}) {
+  final value = (raw ?? '').toString().trim();
+  if (value.isEmpty) {
+    if (required) {
+      throw const HttpApiError(400, 'NIK KTP wajib diisi.');
+    }
+    return '';
+  }
+  if (!_digitsOnlyRegex.hasMatch(value)) {
+    throw const HttpApiError(400, 'NIK KTP hanya boleh berisi angka.');
+  }
+  if (value.length != 16) {
+    throw const HttpApiError(400, 'NIK KTP harus tepat 16 digit angka.');
+  }
+  if (_allSameDigitRegex.hasMatch(value)) {
+    throw const HttpApiError(400, 'NIK KTP tidak valid (jangan isi angka yang sama semua).');
+  }
+  return value;
+}
+
 Future<Map<String, dynamic>> _createBookingHold(
   Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
+  final validPhone = _assertValidPhone(body['phone'], label: 'Nomor HP');
+  final validParentPhone = _assertValidPhone(
+    body['parentPhone'],
+    label: 'No. HP Orang Tua',
+  );
+  final validEmail = _assertValidEmail(body['email']);
+  final validNik = _assertValidNik(body['ktpNumber']);
+  final cleanName = (body['fullName'] ?? '').toString().trim();
+  if (cleanName.isEmpty) {
+    throw const HttpApiError(400, 'Nama lengkap wajib diisi.');
+  }
+
   return conn.runTx((s) async {
     final rawRoomId = body['roomId'] as String;
     final roomUuid = EstopaDatabase.ensureUuid(rawRoomId);
@@ -1076,7 +1199,7 @@ Future<Map<String, dynamic>> _createBookingHold(
       Sql.named('''
         SELECT id, status, nomor_kamar, harga_per_bulan
         FROM kamar
-        WHERE id = @id::uuid OR nomor_kamar = @num
+        WHERE id = @id::uuid OR nomor_kamar = @num::text
         FOR UPDATE
       '''),
       parameters: {'id': roomUuid, 'num': roomNumber},
@@ -1101,10 +1224,10 @@ Future<Map<String, dynamic>> _createBookingHold(
         SELECT a.id, pg.kamar_id
         FROM akun a
         LEFT JOIN penghuni pg ON pg.akun_id = a.id
-        WHERE (LOWER(a.email) = LOWER(@email) OR a.no_hp = @phone)
+        WHERE (LOWER(a.email) = LOWER(@email::text) OR a.no_hp = @phone::text)
           AND (a.aktif = FALSE AND (pg.id IS NULL OR pg.status = 'menunggu_pembayaran'))
       '''),
-      parameters: {'email': body['email'], 'phone': body['phone']},
+      parameters: {'email': validEmail, 'phone': validPhone},
     );
     for (final row in staleAkun) {
       final staleAkunId = row[0].toString();
@@ -1128,10 +1251,10 @@ Future<Map<String, dynamic>> _createBookingHold(
     final existingAkun = await s.execute(
       Sql.named('''
         SELECT 1 FROM akun
-        WHERE LOWER(email) = LOWER(@email) OR no_hp = @phone
+        WHERE LOWER(email) = LOWER(@email::text) OR no_hp = @phone::text
         LIMIT 1
       '''),
-      parameters: {'email': body['email'], 'phone': body['phone']},
+      parameters: {'email': validEmail, 'phone': validPhone},
     );
     if (existingAkun.isNotEmpty) {
       throw StateError(
@@ -1170,12 +1293,12 @@ Future<Map<String, dynamic>> _createBookingHold(
     await s.execute(
       Sql.named('''
         INSERT INTO akun (id, email, no_hp, password_hash, aktif)
-        VALUES (@id::uuid, @email, @phone, @pwd, FALSE)
+        VALUES (@id::uuid, @email::text, @phone::text, @pwd::text, FALSE)
       '''),
       parameters: {
         'id': akunUuid,
-        'email': body['email'],
-        'phone': body['phone'],
+        'email': validEmail,
+        'phone': validPhone,
         'pwd': storedPasswordHash,
       },
     );
@@ -1199,8 +1322,8 @@ Future<Map<String, dynamic>> _createBookingHold(
           nama_orang_tua, no_hp_orang_tua, nomor_ktp, url_ktp, ktp_data, persetujuan_ktp,
           periode_bayar_bulan, status
         ) VALUES (
-          @id::uuid, @aid::uuid, @kid::uuid, @rnum, @name, @addr,
-          @pname, @pphone, @ktp, @ktpFile, @ktpData, @consent,
+          @id::uuid, @aid::uuid, @kid::uuid, @rnum::text, @name::text, @addr::text,
+          @pname::text, @pphone::text, @ktp::text, @ktpFile::text, @ktpData::text, @consent::boolean,
           @months, 'menunggu_pembayaran'
         )
       '''),
@@ -1209,13 +1332,13 @@ Future<Map<String, dynamic>> _createBookingHold(
         'aid': akunUuid,
         'kid': actualKamarId,
         'rnum': actualRoomNumber,
-        'name': body['fullName'],
-        'addr': body['originAddress'],
-        'pname': body['parentName'],
-        'pphone': body['parentPhone'],
-        'ktp': body['ktpNumber'],
-        'ktpFile': body['ktpFileName'],
-        'ktpData': body['ktpImageBase64'],
+        'name': cleanName,
+        'addr': (body['originAddress'] ?? '').toString().trim(),
+        'pname': (body['parentName'] ?? '').toString().trim(),
+        'pphone': validParentPhone,
+        'ktp': validNik,
+        'ktpFile': (body['ktpFileName'] ?? 'ktp.jpg').toString().trim(),
+        'ktpData': body['ktpImageBase64'] as String?,
         'consent': body['ktpConsent'] ?? true,
         'months': months,
       },
@@ -1583,13 +1706,20 @@ Future<void> _updateInvoiceMonths(
     final invUuid = m['id'].toString();
     final oldMonths = (m['periode_bulan'] as int?) ?? 1;
     final oldRoomCost = (m['biaya_kamar'] as int?) ?? 0;
-    final pricePerMonth =
-        oldMonths > 0 ? (oldRoomCost ~/ oldMonths) : oldRoomCost;
-    final newRoomCost = pricePerMonth * months;
-    final newWater = 35000 * months;
-    final adminFee = (m['biaya_admin'] as int?) ?? 4000;
-    final denda = (m['denda'] as int?) ?? 0;
-    final newTotal = newRoomCost + newWater + adminFee + denda;
+    final isTestRp1 = oldRoomCost == 1 && ((m['biaya_air'] as int?) ?? 0) == 0;
+    final pricePerMonth = isTestRp1
+        ? 1
+        : (oldMonths > 0 ? (oldRoomCost ~/ oldMonths) : oldRoomCost);
+    final newRoomCost = isTestRp1 ? 1 : pricePerMonth * months;
+    final newWater = isTestRp1 ? 0 : 35000 * months;
+    final adminFee = isTestRp1 ? 0 : ((m['biaya_admin'] as int?) ?? 4000);
+    final lateDays = (m['jumlah_hari_terlambat'] as int?) ?? 0;
+    final isOverdue = m['status'] == 'terlambat';
+    // Denda dikali durasi periode yang dipilih (1 / 3 / 6 / 12 bulan)
+    final newDenda = (isOverdue && lateDays > 0)
+        ? (lateDays * 50000 * months)
+        : 0;
+    final newTotal = newRoomCost + newWater + adminFee + newDenda;
     final mulai = m['periode_mulai'] as DateTime;
     final selesai = _dateOnly(mulai.add(Duration(days: 30 * months)));
 
@@ -1597,7 +1727,8 @@ Future<void> _updateInvoiceMonths(
       Sql.named('''
         UPDATE tagihan
         SET periode_bulan = @m, periode_selesai = @selesai,
-            biaya_kamar = @bk, biaya_air = @ba, total_tagihan = @tot
+            biaya_kamar = @bk, biaya_air = @ba, denda = @denda,
+            total_tagihan = @tot
         WHERE id = @id::uuid
       '''),
       parameters: {
@@ -1606,6 +1737,7 @@ Future<void> _updateInvoiceMonths(
         'selesai': selesai,
         'bk': newRoomCost,
         'ba': newWater,
+        'denda': newDenda,
         'tot': newTotal,
       },
     );
@@ -1689,8 +1821,11 @@ Future<void> _simulateLateDay(
     final invUuid = inv['id'].toString();
     if (inv['status'] == 'lunas') return;
 
+    final periodeBulan = ((inv['periode_bulan'] as int?) ?? 1).clamp(1, 12);
     final newLateDays = ((inv['jumlah_hari_terlambat'] as int?) ?? 0) + 1;
-    final newDenda = newLateDays * 50000;
+    // Denda dikali durasi periode tagihan (1 / 3 / 6 / 12 bulan)
+    final newDenda = newLateDays * 50000 * periodeBulan;
+    final dailyFine = 50000 * periodeBulan;
     final biayaKamar = inv['biaya_kamar'] as int;
     final biayaAir = inv['biaya_air'] as int;
     final biayaAdmin = inv['biaya_admin'] as int;
@@ -1726,7 +1861,7 @@ Future<void> _simulateLateDay(
     await s.execute(
       Sql.named('''
         INSERT INTO notifikasi (id, akun_id, judul, isi, tipe, kirim_email)
-        VALUES (@id::uuid, @aid::uuid, @title, @msg, 'tagihan', TRUE)
+        VALUES (@id::uuid, @aid::uuid, @title::text, @msg::text, 'tagihan', TRUE)
       '''),
       parameters: {
         'id': EstopaDatabase.ensureUuid(
@@ -1734,9 +1869,9 @@ Future<void> _simulateLateDay(
         ),
         'aid': inv['akun_id'].toString(),
         'title':
-            'Peringatan Keterlambatan Hari ke-$newLateDays (+Rp50.000/hari)',
+            'Peringatan Keterlambatan Hari ke-$newLateDays (+Rp$dailyFine/hari)',
         'msg':
-            'Tagihan Kamar ${inv['nomor_kamar_snapshot']} terlambat $newLateDays hari. Denda Rp$newDenda.',
+            'Tagihan Kamar ${inv['nomor_kamar_snapshot']} ($periodeBulan bln) terlambat $newLateDays hari. Denda Rp$newDenda.',
       },
     );
   });
@@ -1969,6 +2104,14 @@ Future<void> _addTenantByAdmin(
   Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
+  final validPhone = _assertValidPhone(body['phone'], label: 'Nomor HP');
+  final validParentPhone = _assertValidPhone(
+    body['parentPhone'],
+    label: 'HP Orang Tua',
+    required: false,
+  );
+  final validEmail = _assertValidEmail(body['email']);
+  final validNik = _assertValidNik(body['ktpNumber']);
   await conn.runTx((s) async {
     final now = DateTime.now().toUtc();
     final today = _dateOnly(now);
@@ -1983,12 +2126,12 @@ Future<void> _addTenantByAdmin(
     await s.execute(
       Sql.named('''
         INSERT INTO akun (id, email, no_hp, password_hash, aktif)
-        VALUES (@id::uuid, @email, @phone, @pwd, TRUE)
+        VALUES (@id::uuid, @email::text, @phone::text, @pwd::text, TRUE)
       '''),
       parameters: {
         'id': akunUuid,
-        'email': body['email'],
-        'phone': body['phone'],
+        'email': validEmail,
+        'phone': validPhone,
         'pwd': body['passwordHash'],
       },
     );
@@ -2012,8 +2155,8 @@ Future<void> _addTenantByAdmin(
           nama_orang_tua, no_hp_orang_tua, nomor_ktp, url_ktp, ktp_data, persetujuan_ktp,
           tanggal_masuk, periode_bayar_bulan, dibayar_sampai, status
         ) VALUES (
-          @id::uuid, @aid::uuid, @kid::uuid, @rnum, @name, @addr,
-          @pname, @pphone, @ktp, @ktpFile, @ktpData, TRUE,
+          @id::uuid, @aid::uuid, @kid::uuid, @rnum::text, @name::text, @addr::text,
+          @pname::text, @pphone::text, @ktp::text, @ktpFile::text, @ktpData::text, TRUE,
           @masuk, @months, @sampai, 'aktif'
         )
       '''),
@@ -2021,14 +2164,14 @@ Future<void> _addTenantByAdmin(
         'id': penghuniUuid,
         'aid': akunUuid,
         'kid': roomUuid,
-        'rnum': body['roomNumber'],
-        'name': body['fullName'],
-        'addr': body['originAddress'],
-        'pname': body['parentName'],
-        'pphone': body['parentPhone'],
-        'ktp': body['ktpNumber'],
-        'ktpFile': body['ktpFileName'],
-        'ktpData': body['ktpImageBase64'],
+        'rnum': (body['roomNumber'] ?? '').toString(),
+        'name': (body['fullName'] ?? '').toString().trim(),
+        'addr': (body['originAddress'] ?? '').toString().trim(),
+        'pname': (body['parentName'] ?? '').toString().trim(),
+        'pphone': validParentPhone,
+        'ktp': validNik,
+        'ktpFile': (body['ktpFileName'] ?? 'ktp_admin.jpg').toString(),
+        'ktpData': body['ktpImageBase64'] as String?,
         'masuk': today,
         'months': months,
         'sampai': leaseEnd,
@@ -2082,6 +2225,14 @@ Future<void> _updateTenantByAdmin(
   Pool<void> conn,
   Map<String, dynamic> body,
 ) async {
+  final validPhone = _assertValidPhone(body['phone'], label: 'Nomor HP');
+  final validParentPhone = _assertValidPhone(
+    body['parentPhone'],
+    label: 'HP Orang Tua',
+    required: false,
+  );
+  final validEmail = _assertValidEmail(body['email']);
+  final validNik = _assertValidNik(body['ktpNumber']);
   final penghuniUuid = EstopaDatabase.ensureUuid(body['id'] as String);
   await conn.runTx((s) async {
     final res = await s.execute(
@@ -2094,31 +2245,31 @@ Future<void> _updateTenantByAdmin(
     await s.execute(
       Sql.named('''
         UPDATE akun
-        SET email = @email, no_hp = @phone
+        SET email = @email::text, no_hp = @phone::text
         WHERE id = @aid::uuid
       '''),
       parameters: {
         'aid': akunId,
-        'email': body['email'],
-        'phone': body['phone'],
+        'email': validEmail,
+        'phone': validPhone,
       },
     );
 
     await s.execute(
       Sql.named('''
         UPDATE penghuni
-        SET nama_lengkap = @name, alamat_asal = @addr,
-            nama_orang_tua = @pname, no_hp_orang_tua = @pphone,
-            nomor_ktp = @ktp
+        SET nama_lengkap = @name::text, alamat_asal = @addr::text,
+            nama_orang_tua = @pname::text, no_hp_orang_tua = @pphone::text,
+            nomor_ktp = @ktp::text
         WHERE id = @pid::uuid
       '''),
       parameters: {
         'pid': penghuniUuid,
-        'name': body['fullName'],
-        'addr': body['originAddress'],
-        'pname': body['parentName'],
-        'pphone': body['parentPhone'],
-        'ktp': body['ktpNumber'],
+        'name': (body['fullName'] ?? '').toString().trim(),
+        'addr': (body['originAddress'] ?? '').toString().trim(),
+        'pname': (body['parentName'] ?? '').toString().trim(),
+        'pphone': validParentPhone,
+        'ktp': validNik,
       },
     );
   });
@@ -2342,6 +2493,84 @@ Future<void> _createAnnouncement(
       );
     }
   });
+}
+
+Future<void> _deleteComplaint(
+  Pool<void> conn,
+  String rawComplaintId, {
+  String? ownerPenghuniId,
+}) async {
+  final cmpUuid = EstopaDatabase.ensureUuid(rawComplaintId);
+  final res = ownerPenghuniId == null
+      ? await conn.execute(
+          Sql.named('DELETE FROM keluhan WHERE id = @id::uuid RETURNING id'),
+          parameters: {'id': cmpUuid},
+        )
+      : await conn.execute(
+          Sql.named('''
+            DELETE FROM keluhan
+            WHERE id = @id::uuid AND penghuni_id = @pid::uuid
+            RETURNING id
+          '''),
+          parameters: {
+            'id': cmpUuid,
+            'pid': EstopaDatabase.ensureUuid(ownerPenghuniId),
+          },
+        );
+  if (res.isEmpty) {
+    throw const HttpApiError(
+      HttpStatus.notFound,
+      'Keluhan tidak ditemukan atau bukan milik akun Anda.',
+    );
+  }
+}
+
+Future<void> _deleteAnnouncementForAll(
+  Pool<void> conn,
+  String rawAnnouncementId,
+) async {
+  final annUuid = EstopaDatabase.ensureUuid(rawAnnouncementId);
+  final res = await conn.execute(
+    Sql.named('DELETE FROM pengumuman WHERE id = @id::uuid RETURNING id'),
+    parameters: {'id': annUuid},
+  );
+  if (res.isEmpty) {
+    throw const HttpApiError(
+      HttpStatus.notFound,
+      'Pengumuman tidak ditemukan.',
+    );
+  }
+}
+
+Future<void> _dismissAnnouncementForTenant(
+  Pool<void> conn, {
+  required String announcementId,
+  required String penghuniId,
+}) async {
+  final annUuid = EstopaDatabase.ensureUuid(announcementId);
+  final tenantUuid = EstopaDatabase.ensureUuid(penghuniId);
+  final exists = await conn.execute(
+    Sql.named('SELECT 1 FROM pengumuman WHERE id = @id::uuid LIMIT 1'),
+    parameters: {'id': annUuid},
+  );
+  if (exists.isEmpty) {
+    throw const HttpApiError(
+      HttpStatus.notFound,
+      'Pengumuman tidak ditemukan.',
+    );
+  }
+  await conn.execute(
+    Sql.named('''
+      INSERT INTO pengumuman_dihapus (id, pengumuman_id, penghuni_id)
+      VALUES (@id::uuid, @aid::uuid, @tid::uuid)
+      ON CONFLICT (pengumuman_id, penghuni_id) DO NOTHING
+    '''),
+    parameters: {
+      'id': EstopaDatabase.ensureUuid('DISM-$annUuid-$tenantUuid'),
+      'aid': annUuid,
+      'tid': tenantUuid,
+    },
+  );
 }
 
 Future<Map<String, dynamic>> _readFormOrJson(

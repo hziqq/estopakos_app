@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../state/estopa_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/validators.dart';
 import '../widgets/receipt_dialog.dart';
 import 'public_home_screen.dart';
 
@@ -307,7 +308,9 @@ class _AdminBillingAndFinanceTabState
               ),
               if (inv.lateFeeSubtotal > 0)
                 _BreakdownRow(
-                  'Denda (${inv.lateDays} hari)',
+                  inv.selectedMonths > 1
+                      ? 'Denda (${inv.lateDays} hr × ${inv.selectedMonths} bln)'
+                      : 'Denda (${inv.lateDays} hari)',
                   AppFormatters.currency(inv.lateFeeSubtotal),
                 ),
               const Divider(height: 16),
@@ -352,7 +355,9 @@ class _AdminBillingAndFinanceTabState
                     Navigator.pop(ctx);
                   },
                   icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                  label: const Text('Simulasi +1 Hari Terlambat (+Rp50.000)'),
+                  label: Text(
+                    'Simulasi +1 Hari Terlambat (+${AppFormatters.currency(CostConstants.lateFeePerDay * inv.selectedMonths)})',
+                  ),
                 ),
               ),
             ],
@@ -855,17 +860,30 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: phoneCtrl,
-                    decoration: const InputDecoration(labelText: 'Nomor HP'),
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: EstopaValidators.phoneInputFormatters(),
+                    maxLength: 13,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor HP (11–13 digit)',
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: emailCtrl,
-                    decoration: const InputDecoration(labelText: 'Email'),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email (contoh: nama@gmail.com)',
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: ktpCtrl,
-                    decoration: const InputDecoration(labelText: 'NIK KTP'),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: EstopaValidators.nikInputFormatters(),
+                    maxLength: 16,
+                    decoration: const InputDecoration(
+                      labelText: 'NIK KTP (16 digit)',
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
@@ -882,7 +900,12 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: parentPhoneCtrl,
-                    decoration: const InputDecoration(labelText: 'HP Orang Tua'),
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: EstopaValidators.phoneInputFormatters(),
+                    maxLength: 13,
+                    decoration: const InputDecoration(
+                      labelText: 'HP Orang Tua (11–13 digit)',
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
@@ -900,23 +923,37 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
             ),
             FilledButton(
               onPressed: () {
-                if (nameCtrl.text.trim().isEmpty ||
-                    phoneCtrl.text.trim().isEmpty) {
+                final err = nameCtrl.text.trim().isEmpty
+                    ? 'Nama lengkap wajib diisi.'
+                    : (EstopaValidators.validatePhone(
+                          phoneCtrl.text,
+                          label: 'Nomor HP',
+                        ) ??
+                        EstopaValidators.validateEmail(emailCtrl.text) ??
+                        EstopaValidators.validateNik(ktpCtrl.text) ??
+                        EstopaValidators.validatePhone(
+                          parentPhoneCtrl.text,
+                          label: 'HP Orang Tua',
+                          required: false,
+                        ));
+                if (err != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: Colors.red.shade700,
+                      content: Text(err),
+                    ),
+                  );
                   return;
                 }
                 widget.store.addTenantByAdmin(
                   fullName: nameCtrl.text,
                   phone: phoneCtrl.text,
-                  email: emailCtrl.text.isEmpty
-                      ? 'penghuni@estopakos.id'
-                      : emailCtrl.text,
+                  email: emailCtrl.text.trim(),
                   originAddress: addressCtrl.text,
                   parentName: parentNameCtrl.text,
                   parentPhone: parentPhoneCtrl.text,
                   password: pwdCtrl.text,
-                  ktpNumber: ktpCtrl.text.isEmpty
-                      ? '1271000000000001'
-                      : ktpCtrl.text,
+                  ktpNumber: ktpCtrl.text.trim(),
                   roomId: selectedRoomId,
                   monthsPaid: 1,
                 );
@@ -1242,7 +1279,11 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 TextField(
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Nomor HP'),
+                  inputFormatters: EstopaValidators.phoneInputFormatters(),
+                  maxLength: 13,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor HP (11–13 digit)',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -1254,7 +1295,11 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 TextField(
                   controller: ktpCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'NIK KTP'),
+                  inputFormatters: EstopaValidators.nikInputFormatters(),
+                  maxLength: 16,
+                  decoration: const InputDecoration(
+                    labelText: 'NIK KTP (16 digit)',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -1270,7 +1315,11 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 TextField(
                   controller: parentPhoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'HP Orang Tua'),
+                  inputFormatters: EstopaValidators.phoneInputFormatters(),
+                  maxLength: 13,
+                  decoration: const InputDecoration(
+                    labelText: 'HP Orang Tua (11–13 digit)',
+                  ),
                 ),
                 const Divider(height: 22),
                 const Text(
@@ -1346,10 +1395,24 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
             onPressed: () {
               final cleanedName = nameCtrl.text.trim();
               final cleanedPhone = phoneCtrl.text.trim();
-              if (cleanedName.isEmpty || cleanedPhone.isEmpty) {
+              final err = cleanedName.isEmpty
+                  ? 'Nama lengkap wajib diisi.'
+                  : (EstopaValidators.validatePhone(
+                        cleanedPhone,
+                        label: 'Nomor HP',
+                      ) ??
+                      EstopaValidators.validateEmail(emailCtrl.text) ??
+                      EstopaValidators.validateNik(ktpCtrl.text) ??
+                      EstopaValidators.validatePhone(
+                        parentPhoneCtrl.text,
+                        label: 'HP Orang Tua',
+                        required: false,
+                      ));
+              if (err != null) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Nama lengkap dan nomor HP wajib diisi.'),
+                  SnackBar(
+                    backgroundColor: Colors.red.shade700,
+                    content: Text(err),
                   ),
                 );
                 return;
@@ -2499,6 +2562,16 @@ class _AdminAnnouncementsAndNotifTabState
           ),
         ),
         const SizedBox(height: 8),
+        if (widget.store.announcements.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(18),
+              child: Text(
+                'Belum ada pengumuman terkirim.',
+                style: TextStyle(color: EstopaColors.muted, fontSize: 13),
+              ),
+            ),
+          ),
         for (final ann in widget.store.announcements)
           Card(
             margin: const EdgeInsets.only(bottom: 10),
@@ -2533,12 +2606,76 @@ class _AdminAnnouncementsAndNotifTabState
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    AppFormatters.dateTime(ann.createdAt),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: EstopaColors.muted,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        AppFormatters.dateTime(ann.createdAt),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: EstopaColors.muted,
+                        ),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: EstopaColors.dangerText,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                        ),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Hapus Pengumuman?'),
+                              content: Text(
+                                'Pengumuman "${ann.title}" akan dihapus permanen untuk Admin dan seluruh penghuni.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Batal'),
+                                ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: EstopaColors.dangerText,
+                                  ),
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Hapus'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          final ok = await widget.store.deleteAnnouncement(
+                            ann.id,
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              backgroundColor: ok
+                                  ? const Color(0xFF0F6B58)
+                                  : Colors.red.shade700,
+                              content: Text(
+                                ok
+                                    ? 'Pengumuman berhasil dihapus.'
+                                    : 'Gagal menghapus pengumuman di server.',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'Hapus',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

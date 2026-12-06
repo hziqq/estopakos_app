@@ -15,18 +15,27 @@ class CostConstants {
   static const int bookingHoldMinutes = 20;
   static const int invoiceQrValidHours = 24;
 
+  /// Denda keterlambatan: Rp50.000/hari dikali durasi periode sewa (1 / 3 / 6 / 12 bulan).
+  static int calculateLateFee({
+    required int lateDays,
+    int months = 1,
+  }) {
+    if (lateDays <= 0) return 0;
+    final effectiveMonths = months > 0 ? months : 1;
+    return lateFeePerDay * lateDays * effectiveMonths;
+  }
+
   static int calculateTotal({
     required int roomPricePerMonth,
     required int months,
     int lateDays = 0,
   }) {
+    final fineCost = calculateLateFee(lateDays: lateDays, months: months);
     if (roomPricePerMonth == 1) {
-      final fineCost = lateDays > 0 ? lateFeePerDay * lateDays : 0;
       return 1 + fineCost;
     }
     final roomCost = roomPricePerMonth * months;
     final waterCost = waterFeePerMonth * months;
-    final fineCost = lateDays > 0 ? lateFeePerDay * lateDays : 0;
     return roomCost + waterCost + transactionFee + fineCost;
   }
 }
@@ -219,7 +228,10 @@ class Invoice {
   int get transactionFee => isTestOneRupiah ? 0 : CostConstants.transactionFee;
   int get lateFeeSubtotal =>
       status == InvoiceStatus.overdue && lateDays > 0
-          ? CostConstants.lateFeePerDay * lateDays
+          ? CostConstants.calculateLateFee(
+              lateDays: lateDays,
+              months: selectedMonths,
+            )
           : 0;
 
   int get totalAmount => CostConstants.calculateTotal(
