@@ -857,7 +857,11 @@ class EstopaStore extends ChangeNotifier {
 
   /// FR-16, FR-17, FR-18: Webhook pembayaran pemesanan berhasil -> kamar terisi, akun aktif, email terkirim, notif admin.
   /// Mendukung idempotensi terhadap webhook ganda (Rencana Pengujian Bagian 7).
-  Tenant completeBookingPayment(String holdId, [BookingHold? fallbackHold]) {
+  Tenant completeBookingPayment(
+    String holdId, [
+    BookingHold? fallbackHold,
+    bool syncRemote = true,
+  ]) {
     final fallbackEmailKey = fallbackHold == null
         ? null
         : 'BOOKING:${fallbackHold.roomNumber}:${fallbackHold.email.toLowerCase()}';
@@ -1008,13 +1012,15 @@ class EstopaStore extends ChangeNotifier {
       email: hold.email,
     );
     notifyListeners();
-    _syncRemote(
-      () => apiClient.postJson('/bookings/pay', {
-        'holdId': hold.id,
-        'plainPassword': plainPwd,
-        'skipEmail': true,
-      }),
-    );
+    if (syncRemote) {
+      _syncRemote(
+        () => apiClient.postJson('/bookings/pay', {
+          'holdId': hold.id,
+          'plainPassword': plainPwd,
+          'skipEmail': true,
+        }),
+      );
+    }
     return newTenant;
   }
 
@@ -1130,6 +1136,46 @@ class EstopaStore extends ChangeNotifier {
     }
   }
 
+  /// Memicu callback webhook lunas ber-signature resmi (khusus mode Duitku Sandbox).
+  /// Server otomatis menolak (HTTP 403) jika backend berjalan pada mode Production.
+  Future<Map<String, dynamic>?> triggerDuitkuSandboxWebhook({
+    required String type,
+    String? holdId,
+    String? invoiceId,
+    String? roomNumber,
+    String? plainPassword,
+  }) async {
+    try {
+      if (type == 'booking' && _pendingBookingSync != null) {
+        await _pendingBookingSync;
+      }
+      return await apiClient.postJson('/payment/duitku/sandbox-webhook', {
+        'type': type,
+        'holdId': holdId,
+        'invoiceId': invoiceId,
+        'roomNumber': roomNumber,
+        'plainPassword': plainPassword,
+      });
+    } catch (e) {
+      return {
+        'ok': false,
+        'success': false,
+        'isPaid': false,
+        'statusCode': 'ERROR',
+        'statusMessage': 'Gagal memproses webhook sandbox ($e)',
+      };
+    }
+  }
+
+  /// Mengambil informasi environment Duitku (sandbox/production) dari backend.
+  Future<Map<String, dynamic>?> getDuitkuConfig() async {
+    try {
+      return await apiClient.getJson('/payment/duitku/config');
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ==================== TAGIHAN, QR 24 JAM, DENDA & PENGINGAT (FR-01 s.d. FR-08) ====================
   void updateInvoiceMonths(String invoiceId, int months) {
     final inv = _invoices.firstWhere((i) => i.id == invoiceId);
@@ -1196,7 +1242,7 @@ class EstopaStore extends ChangeNotifier {
 
   /// FR-08: Pembayaran tagihan via webhook gateway berhasil -> status otomatis Lunas & terbitkan tagihan masa sewa berikutnya (FR-01).
   /// Aman terhadap webhook ganda (Idempotent).
-  void payInvoice(String invoiceId) {
+  void payInvoice(String invoiceId, {bool syncRemote = true}) {
     if (_processedWebhookKeys.contains('INVOICE:$invoiceId')) return;
     final inv = _invoices.firstWhere((i) => i.id == invoiceId);
     if (inv.status == InvoiceStatus.paid) return;
@@ -1266,12 +1312,14 @@ class EstopaStore extends ChangeNotifier {
     );
 
     notifyListeners();
-    _syncRemote(
-      () => apiClient.postJson('/invoices/pay', {
-        'invoiceId': invoiceId,
-        'roomNumber': inv.roomNumber,
-      }),
-    );
+    if (syncRemote) {
+      _syncRemote(
+        () => apiClient.postJson('/invoices/pay', {
+          'invoiceId': invoiceId,
+          'roomNumber': inv.roomNumber,
+        }),
+      );
+    }
   }
 
   /// FR-05: Pengingat H-3, H-2, H-1, saat jatuh tempo, dan saat terlambat lewat notifikasi sistem & email.

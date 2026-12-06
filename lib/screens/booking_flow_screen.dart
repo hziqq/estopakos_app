@@ -753,6 +753,8 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
   bool _isProcessingWebhook = false;
   bool _isLoadingDuitku = true;
   bool _isCheckingDuitku = false;
+  bool _isSimulatingWebhook = false;
+  bool _isDuitkuSandbox = false;
   String? _duitkuQrString;
   String? _duitkuPaymentUrl;
   String? _duitkuReference;
@@ -783,16 +785,22 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
       customerName: hold.fullName,
       expiryMinutes: CostConstants.bookingHoldMinutes,
     );
+    String? env = res?['environment']?.toString();
+    if (env == null || env.isEmpty) {
+      final cfg = await widget.store.getDuitkuConfig();
+      env = cfg?['environment']?.toString();
+    }
     if (!mounted) return;
     setState(() {
       _isLoadingDuitku = false;
+      _isDuitkuSandbox = (env ?? '').toLowerCase() == 'sandbox';
       if (res != null && res['success'] == true) {
         _duitkuQrString = (res['qrString'] as String?)?.trim();
         _duitkuPaymentUrl = (res['paymentUrl'] as String?)?.trim();
         _duitkuReference = res['reference']?.toString();
         _duitkuOrderId = res['merchantOrderId']?.toString();
         _duitkuStatusNote =
-            'Terhubung ke Payment Gateway Duitku (${res['merchantCode'] ?? 'Duitku'})';
+            'Terhubung ke Payment Gateway Duitku${_isDuitkuSandbox ? ' Sandbox' : ''} (${res['merchantCode'] ?? 'Duitku'})';
       } else {
         _duitkuStatusNote =
             (res?['statusMessage'] as String?) ??
@@ -829,7 +837,13 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
     setState(() => _isCheckingDuitku = false);
 
     if (res != null && res['isPaid'] == true) {
-      _handleSuccessWebhook();
+      final emailDelivery = res['emailDelivery'] is Map<String, dynamic>
+          ? res['emailDelivery'] as Map<String, dynamic>
+          : null;
+      _handleSuccessWebhook(
+        settledOnServer: true,
+        serverEmailDelivery: emailDelivery,
+      );
       return;
     }
 
@@ -839,6 +853,39 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Status Duitku ($code): $msg'),
+      ),
+    );
+  }
+
+  Future<void> _triggerSandboxWebhook() async {
+    if (_isSimulatingWebhook || _isProcessingWebhook) return;
+    setState(() => _isSimulatingWebhook = true);
+    final res = await widget.store.triggerDuitkuSandboxWebhook(
+      type: 'booking',
+      holdId: widget.hold.id,
+      roomNumber: widget.hold.roomNumber,
+      plainPassword: _resolvedPlainPassword,
+    );
+    if (!mounted) return;
+    setState(() => _isSimulatingWebhook = false);
+
+    if (res != null && res['isPaid'] == true) {
+      final emailDelivery = res['emailDelivery'] is Map<String, dynamic>
+          ? res['emailDelivery'] as Map<String, dynamic>
+          : null;
+      _handleSuccessWebhook(
+        settledOnServer: true,
+        serverEmailDelivery: emailDelivery,
+      );
+      return;
+    }
+
+    final msg = (res?['error'] ?? res?['statusMessage'])?.toString() ??
+        'Gagal memproses simulasi webhook Duitku Sandbox.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.red.shade700,
+        content: Text(msg),
       ),
     );
   }
@@ -983,20 +1030,41 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
     );
   }
 
-  void _handleSuccessWebhook() {
+  void _handleSuccessWebhook({
+    bool settledOnServer = false,
+    Map<String, dynamic>? serverEmailDelivery,
+  }) {
     if (_isProcessingWebhook) return;
     _isProcessingWebhook = true;
     _timer?.cancel();
     final newTenant = widget.store.completeBookingPayment(
       widget.hold.id,
       widget.hold,
+      !settledOnServer,
     );
     if (!mounted) return;
 
+    bool emailSentViaSmtp = false;
     String emailStatusText =
         'Mengirim email konfirmasi otomatis ke ${newTenant.email}...';
-    bool emailSentViaSmtp = false;
     bool emailTriggered = false;
+    bool isLoggingIn = false;
+
+    if (settledOnServer) {
+      emailTriggered = true;
+      if (serverEmailDelivery != null) {
+        emailSentViaSmtp = serverEmailDelivery['sentViaSmtp'] == true;
+        emailStatusText =
+            (serverEmailDelivery['statusMessage'] as String?) ??
+            (emailSentViaSmtp
+                ? 'Email konfirmasi telah terkirim ke ${newTenant.email}.'
+                : 'Akun aktif. Salinan detail akun tercatat di sistem.');
+      } else {
+        emailSentViaSmtp = true;
+        emailStatusText =
+            'Pembayaran lunas terverifikasi server & email konfirmasi diproses ke ${newTenant.email}.';
+      }
+    }
 
     // FR-16: Pop-up terima kasih tampil, akun aktif, email otomatis terkirim, admin dapat notifikasi
     showDialog(
@@ -1136,31 +1204,52 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                 child: const Text('Ke Beranda'),
               ),
               FilledButton.icon(
-                onPressed: () {
-                  // Kirim email otomatis jika belum terkirim lewat popup
-                  if (!emailSentViaSmtp) {
-                    _dispatchWelcomeEmail(newTenant);
-                  }
-                  Navigator.pop(ctx);
-                  widget.store.login(newTenant.email, newTenant.password);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: const Color(0xFF0F6B58),
-                      content: Text(
-                        'Email konfirmasi otomatis telah dikirim ke ${newTenant.email}!',
-                      ),
-                    ),
-                  );
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => LoginScreen(store: widget.store),
-                    ),
-                    (route) => route.isFirst,
-                  );
-                },
-                icon: const Icon(Icons.login),
-                label: const Text('Masuk ke Akun Saya'),
+                onPressed: isLoggingIn
+                    ? null
+                    : () async {
+                        setDialogState(() => isLoggingIn = true);
+                        // Kirim email otomatis hanya jika belum diproses server
+                        if (!settledOnServer && !emailSentViaSmtp) {
+                          unawaited(_dispatchWelcomeEmail(newTenant));
+                        }
+                        final plainPwd = _resolvedPlainPassword;
+                        final authRes = await widget.store.loginAsync(
+                          newTenant.email,
+                          plainPwd ?? newTenant.password,
+                        );
+                        if (!mounted) return;
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                        }
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: const Color(0xFF0F6B58),
+                            content: Text(
+                              authRes.success
+                                  ? 'Akun aktif & berhasil masuk sebagai ${newTenant.fullName}!'
+                                  : 'Akun aktif! Silakan login dengan ${newTenant.email}.',
+                            ),
+                          ),
+                        );
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => LoginScreen(store: widget.store),
+                          ),
+                          (route) => route.isFirst,
+                        );
+                      },
+                icon: isLoggingIn
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.login),
+                label: Text(isLoggingIn ? 'Masuk...' : 'Masuk ke Akun Saya'),
               ),
             ],
           );
@@ -1283,6 +1372,30 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                           ),
                         ),
                       ),
+                      if (_isDuitkuSandbox && !_isLoadingDuitku)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Text(
+                            'SANDBOX',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF92400E),
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
                       if (_isLoadingDuitku)
                         const SizedBox(
                           width: 14,
@@ -1350,6 +1463,46 @@ class _BookingQrPaymentScreenState extends State<BookingQrPaymentScreen> {
                       },
                       icon: const Icon(Icons.refresh, size: 16),
                       label: const Text('Coba Hubungkan Ulang ke Duitku'),
+                    ),
+                  ],
+                  if (!_isLoadingDuitku && _isDuitkuSandbox) ...[
+                    const Divider(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F6B58),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed:
+                            (_isSimulatingWebhook || _isProcessingWebhook)
+                            ? null
+                            : _triggerSandboxWebhook,
+                        icon: _isSimulatingWebhook
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.bolt_rounded, size: 18),
+                        label: Text(
+                          _isSimulatingWebhook
+                              ? 'Memproses Webhook Sandbox...'
+                              : 'Simulasi Webhook Lunas (Sandbox)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Khusus mode Sandbox/Presentasi: mengirim callback webhook Duitku ber-signature valid ke server untuk aktivasi akun & email otomatis. Otomatis nonaktif saat Production.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: EstopaColors.muted,
+                        height: 1.3,
+                      ),
                     ),
                   ],
                 ],

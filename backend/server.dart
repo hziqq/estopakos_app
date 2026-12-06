@@ -384,6 +384,22 @@ void main() async {
           req.response.statusCode = HttpStatus.badRequest;
         }
         req.response.write(jsonEncode(res));
+      } else if (method == 'POST' &&
+          path == '/api/payment/duitku/sandbox-webhook') {
+        authSecurity.assertPublicRateLimit(
+          clientIp,
+          'duitku_sandbox',
+          maxPer10Min: 20,
+        );
+        final body = await _readJson(req, maxBytes: 16 * 1024);
+        final res = await _simulateDuitkuSandboxWebhook(
+          db.conn,
+          duitkuService,
+          emailService,
+          body,
+          session: session,
+        );
+        req.response.write(jsonEncode(res));
       } else {
         req.response.statusCode = HttpStatus.notFound;
         req.response.write(
@@ -2522,6 +2538,7 @@ Future<Map<String, dynamic>> _checkAndSettleDuitkuStatus(
     merchantOrderId: merchantOrderId,
   );
   bool settled = false;
+  Map<String, dynamic>? emailDelivery;
 
   if (status.isPaid) {
     final type = (body['type'] as String?) ?? '';
@@ -2531,33 +2548,37 @@ Future<Map<String, dynamic>> _checkAndSettleDuitkuStatus(
     final plainPassword = body['plainPassword'] as String?;
 
     if (type == 'booking' && holdId != null && holdId.isNotEmpty) {
-      await _completeBookingPayment(
+      final paidRes = await _completeBookingPayment(
         conn,
         emailService,
         holdId,
         plainPassword: plainPassword,
       );
+      emailDelivery = paidRes['emailDelivery'] as Map<String, dynamic>?;
       settled = true;
     } else if (type == 'invoice' && invoiceId != null && invoiceId.isNotEmpty) {
       await _payInvoice(conn, invoiceId, roomNumber: roomNumber);
       settled = true;
     } else {
-      settled = await _settleByGatewayOrderId(
+      final settleRes = await _settleByGatewayOrderId(
         conn,
         emailService,
         merchantOrderId,
         plainPassword: plainPassword,
       );
+      settled = settleRes['settled'] == true;
+      emailDelivery = settleRes['emailDelivery'] as Map<String, dynamic>?;
     }
   }
 
   return {
     ...status.toJson(),
     'settled': settled,
+    if (emailDelivery != null) 'emailDelivery': emailDelivery,
   };
 }
 
-Future<bool> _settleByGatewayOrderId(
+Future<Map<String, dynamic>> _settleByGatewayOrderId(
   Pool<void> conn,
   EstopaEmailService emailService,
   String merchantOrderId, {
@@ -2567,39 +2588,44 @@ Future<bool> _settleByGatewayOrderId(
     Sql.named('''
       SELECT pemesanan_id, tagihan_id, nomor_kamar_snapshot
       FROM pembayaran
-      WHERE id_order_gateway = @ord
+      WHERE id_order_gateway = @ord::text
       LIMIT 1
     '''),
     parameters: {'ord': merchantOrderId},
   );
-  if (res.isEmpty) return false;
+  if (res.isEmpty) return {'settled': false};
   final row = res.first.toColumnMap();
   final pmid = row['pemesanan_id']?.toString();
   final tid = row['tagihan_id']?.toString();
   final rnum = row['nomor_kamar_snapshot']?.toString();
 
   if (pmid != null && pmid.isNotEmpty) {
-    await _completeBookingPayment(
+    final paidRes = await _completeBookingPayment(
       conn,
       emailService,
       pmid,
       plainPassword: plainPassword,
     );
-    return true;
+    return {
+      'settled': true,
+      if (paidRes['emailDelivery'] != null)
+        'emailDelivery': paidRes['emailDelivery'],
+    };
   }
   if (tid != null && tid.isNotEmpty) {
     await _payInvoice(conn, tid, roomNumber: rnum);
-    return true;
+    return {'settled': true};
   }
-  return false;
+  return {'settled': false};
 }
 
 Future<Map<String, dynamic>> _handleDuitkuCallback(
   Pool<void> conn,
   DuitkuService duitku,
   EstopaEmailService emailService,
-  Map<String, dynamic> body,
-) async {
+  Map<String, dynamic> body, {
+  String? plainPassword,
+}) async {
   final merchantCode = (body['merchantCode'] ?? '').toString();
   final amount = (body['amount'] ?? '').toString();
   final merchantOrderId = (body['merchantOrderId'] ?? '').toString();
@@ -2628,12 +2654,16 @@ Future<Map<String, dynamic>> _handleDuitkuCallback(
   );
 
   bool settled = false;
+  Map<String, dynamic>? emailDelivery;
   if (resultCode == '00') {
-    settled = await _settleByGatewayOrderId(
+    final settleRes = await _settleByGatewayOrderId(
       conn,
       emailService,
       merchantOrderId,
+      plainPassword: plainPassword,
     );
+    settled = settleRes['settled'] == true;
+    emailDelivery = settleRes['emailDelivery'] as Map<String, dynamic>?;
   }
 
   return {
@@ -2641,5 +2671,176 @@ Future<Map<String, dynamic>> _handleDuitkuCallback(
     'merchantOrderId': merchantOrderId,
     'resultCode': resultCode,
     'settled': settled,
+    if (emailDelivery != null) 'emailDelivery': emailDelivery,
+  };
+}
+
+/// Simulasi callback webhook Duitku (KHUSUS mode DUITKU_ENV=sandbox).
+/// Secara otomatis mati total (HTTP 403) begitu server beralih ke DUITKU_ENV=production.
+Future<Map<String, dynamic>> _simulateDuitkuSandboxWebhook(
+  Pool<void> conn,
+  DuitkuService duitku,
+  EstopaEmailService emailService,
+  Map<String, dynamic> body, {
+  AuthSession? session,
+}) async {
+  if (!duitku.isSandbox) {
+    throw const HttpApiError(
+      HttpStatus.forbidden,
+      'Simulasi webhook hanya tersedia pada mode Duitku Sandbox.',
+    );
+  }
+  if (!duitku.isConfigured) {
+    throw const HttpApiError(
+      HttpStatus.serviceUnavailable,
+      'Konfigurasi Duitku Sandbox belum aktif di server.',
+    );
+  }
+
+  final type = (body['type'] as String?)?.trim() ?? 'booking';
+  final plainPassword = body['plainPassword'] as String?;
+
+  String orderId = '';
+  int amount = 0;
+
+  if (type == 'booking') {
+    final holdId = (body['holdId'] as String?)?.trim() ?? '';
+    if (holdId.isEmpty) {
+      throw const HttpApiError(400, 'ID pemesanan wajib diisi.');
+    }
+    final holdUuid = EstopaDatabase.ensureUuid(holdId);
+    final res = await conn.execute(
+      Sql.named('''
+        SELECT pm.jumlah, pm.status AS pm_status, pb.id_order_gateway
+        FROM pemesanan pm
+        LEFT JOIN pembayaran pb ON pb.pemesanan_id = pm.id
+        WHERE pm.id = @id::uuid
+        ORDER BY pb.dibuat_pada DESC NULLS LAST
+        LIMIT 1
+      '''),
+      parameters: {'id': holdUuid},
+    );
+    if (res.isEmpty) {
+      throw const HttpApiError(
+        404,
+        'Data pemesanan tidak ditemukan atau sudah kedaluwarsa.',
+      );
+    }
+    final row = res.first.toColumnMap();
+    final pmStatus = (row['pm_status'] ?? '').toString();
+    if (pmStatus == 'kedaluwarsa') {
+      throw const HttpApiError(
+        400,
+        'Waktu tahan pemesanan (20 menit) telah habis.',
+      );
+    }
+    amount = (row['jumlah'] as num).toInt();
+    orderId = (row['id_order_gateway'] ?? '').toString().trim();
+
+    if (orderId.isEmpty) {
+      // Fallback jika baris pembayaran belum memiliki order ID gateway
+      final paidRes = await _completeBookingPayment(
+        conn,
+        emailService,
+        holdId,
+        plainPassword: plainPassword,
+      );
+      return {
+        'ok': true,
+        'success': true,
+        'isPaid': true,
+        'settled': true,
+        'mode': 'sandbox_webhook',
+        'statusCode': '00',
+        'statusMessage': 'Webhook simulasi Duitku Sandbox berhasil diproses.',
+        if (paidRes['emailDelivery'] != null)
+          'emailDelivery': paidRes['emailDelivery'],
+      };
+    }
+  } else if (type == 'invoice') {
+    final auth = _requireAuth(session);
+    final invoiceId = (body['invoiceId'] as String?)?.trim() ?? '';
+    final roomNumber = body['roomNumber'] as String?;
+    if (invoiceId.isEmpty) {
+      throw const HttpApiError(400, 'ID tagihan wajib diisi.');
+    }
+    String? invUuid;
+    await conn.runTx((s) async {
+      final inv = await _findOpenInvoiceForAction(
+        s,
+        invoiceId,
+        roomNumber: roomNumber,
+        ownerPenghuniId: auth.isAdmin ? null : auth.penghuniId,
+      );
+      if (inv == null) {
+        throw const HttpApiError(404, 'Tagihan tidak ditemukan.');
+      }
+      if (inv['status'] == 'lunas') {
+        throw const HttpApiError(400, 'Tagihan ini sudah berstatus lunas.');
+      }
+      invUuid = inv['id'].toString();
+      amount = (inv['total_tagihan'] as num).toInt();
+      final pbRes = await s.execute(
+        Sql.named('''
+          SELECT id_order_gateway
+          FROM pembayaran
+          WHERE tagihan_id = @tid::uuid AND status = 'menunggu'
+          ORDER BY dibuat_pada DESC
+          LIMIT 1
+        '''),
+        parameters: {'tid': invUuid},
+      );
+      if (pbRes.isNotEmpty) {
+        orderId = (pbRes.first[0] ?? '').toString().trim();
+      }
+    });
+
+    if (orderId.isEmpty && invUuid != null) {
+      await _payInvoice(conn, invUuid!, roomNumber: roomNumber);
+      return {
+        'ok': true,
+        'success': true,
+        'isPaid': true,
+        'settled': true,
+        'mode': 'sandbox_webhook',
+        'statusCode': '00',
+        'statusMessage': 'Webhook simulasi tagihan Duitku Sandbox berhasil.',
+      };
+    }
+  } else {
+    throw const HttpApiError(400, 'Jenis transaksi tidak didukung.');
+  }
+
+  final signature = duitku.buildCallbackSignature(
+    merchantCode: duitku.merchantCode,
+    amount: '$amount',
+    merchantOrderId: orderId,
+  );
+  stdout.writeln(
+    '[DUITKU SANDBOX WEBHOOK] Memicu callback tersignature untuk $type order=$orderId amount=$amount',
+  );
+  final cbRes = await _handleDuitkuCallback(
+    conn,
+    duitku,
+    emailService,
+    {
+      'merchantCode': duitku.merchantCode,
+      'amount': '$amount',
+      'merchantOrderId': orderId,
+      'resultCode': '00',
+      'signature': signature,
+    },
+    plainPassword: plainPassword,
+  );
+
+  return {
+    ...cbRes,
+    'success': cbRes['ok'] == true,
+    'isPaid': cbRes['ok'] == true && cbRes['settled'] == true,
+    'mode': 'sandbox_webhook',
+    'statusCode': cbRes['ok'] == true ? '00' : 'ERR',
+    'statusMessage': cbRes['ok'] == true
+        ? 'Webhook Duitku Sandbox berhasil diverifikasi & pembayaran lunas.'
+        : (cbRes['error'] ?? 'Gagal memproses webhook sandbox.'),
   };
 }

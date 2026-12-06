@@ -335,6 +335,8 @@ class _TenantInvoiceCard extends StatefulWidget {
 class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
   bool _isLoadingDuitku = false;
   bool _isCheckingDuitku = false;
+  bool _isSimulatingWebhook = false;
+  bool _isDuitkuSandbox = false;
   String? _duitkuQrString;
   String? _duitkuPaymentUrl;
   String? _duitkuReference;
@@ -361,9 +363,15 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
       customerName: invoice.tenantName,
       expiryMinutes: CostConstants.invoiceQrValidHours * 60,
     );
+    String? env = res?['environment']?.toString();
+    if (env == null || env.isEmpty) {
+      final cfg = await store.getDuitkuConfig();
+      env = cfg?['environment']?.toString();
+    }
     if (!mounted) return;
     setState(() {
       _isLoadingDuitku = false;
+      _isDuitkuSandbox = (env ?? '').toLowerCase() == 'sandbox';
       if (res != null && res['success'] == true) {
         _duitkuQrString = (res['qrString'] as String?)?.trim();
         _duitkuPaymentUrl = (res['paymentUrl'] as String?)?.trim();
@@ -395,7 +403,9 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
     setState(() => _isCheckingDuitku = false);
 
     if (res != null && res['isPaid'] == true) {
-      store.payInvoice(invoice.id);
+      store.payInvoice(invoice.id, syncRemote: false);
+      await store.syncFromBackend();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -410,6 +420,42 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
     final msg = res?['statusMessage']?.toString() ?? 'Belum dibayar.';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Status Duitku ($code): $msg')),
+    );
+  }
+
+  Future<void> _triggerSandboxInvoiceWebhook() async {
+    if (_isSimulatingWebhook) return;
+    setState(() => _isSimulatingWebhook = true);
+    final res = await store.triggerDuitkuSandboxWebhook(
+      type: 'invoice',
+      invoiceId: invoice.id,
+      roomNumber: invoice.roomNumber,
+    );
+    if (!mounted) return;
+    setState(() => _isSimulatingWebhook = false);
+
+    if (res != null && res['isPaid'] == true) {
+      store.payInvoice(invoice.id, syncRemote: false);
+      await store.syncFromBackend();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF0F6B58),
+          content: Text(
+            'Webhook Duitku Sandbox berhasil! Tagihan Lunas & periode berikutnya terjadwal.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final msg = (res?['error'] ?? res?['statusMessage'])?.toString() ??
+        'Gagal memproses webhook sandbox.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: Colors.red.shade700,
+        content: Text(msg),
+      ),
     );
   }
 
@@ -724,6 +770,36 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                           ),
                         ),
                       ],
+                    ),
+                  ],
+                  if (!_isLoadingDuitku && _isDuitkuSandbox) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F6B58),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _isSimulatingWebhook
+                            ? null
+                            : _triggerSandboxInvoiceWebhook,
+                        icon: _isSimulatingWebhook
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.bolt_rounded, size: 17),
+                        label: Text(
+                          _isSimulatingWebhook
+                              ? 'Memproses Webhook...'
+                              : 'Simulasi Webhook Lunas (Sandbox)',
+                        ),
+                      ),
                     ),
                   ],
                 ],

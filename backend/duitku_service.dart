@@ -135,6 +135,16 @@ class DuitkuService {
     return md5.convert(utf8.encode(raw)).toString();
   }
 
+  /// Bangun signature webhook callback Duitku:
+  /// MD5(merchantCode + amount + merchantOrderId + apiKey)
+  String buildCallbackSignature({
+    required String merchantCode,
+    required String amount,
+    required String merchantOrderId,
+  }) {
+    return _md5Hex('$merchantCode$amount$merchantOrderId$apiKey');
+  }
+
   /// Verifikasi signature webhook callback Duitku:
   /// MD5(merchantCode + amount + merchantOrderId + apiKey)
   bool verifyCallbackSignature({
@@ -144,7 +154,11 @@ class DuitkuService {
     required String signature,
   }) {
     if (!isConfigured) return false;
-    final expected = _md5Hex('$merchantCode$amount$merchantOrderId$apiKey');
+    final expected = buildCallbackSignature(
+      merchantCode: merchantCode,
+      amount: amount,
+      merchantOrderId: merchantOrderId,
+    );
     return expected.toLowerCase() == signature.trim().toLowerCase();
   }
 
