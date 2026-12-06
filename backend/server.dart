@@ -42,7 +42,7 @@ void main() async {
   stdout.writeln(' Database   : PostgreSQL (${db.config.database})');
   stdout.writeln(' Email Admin: ${emailService.smtpUser}');
   stdout.writeln(
-    ' SMTP Status: ${emailService.isSmtpConfigured ? "SIAP KIRIM EMAIL OTOMATIS" : "BELUM DIATUR"}',
+    ' Email Mode : ${emailService.transportLabel}',
   );
   stdout.writeln(
     ' Duitku PG  : ${duitkuService.isConfigured ? "${duitkuService.environment.toUpperCase()} (${duitkuService.merchantCode}) - SIAP" : "BELUM DIATUR"}',
@@ -168,6 +168,9 @@ void main() async {
             'smtpPort': emailService.smtpPort,
             'smtpUser': emailService.smtpUser,
             'smtpConfigured': emailService.isSmtpConfigured,
+            'transport': emailService.transportLabel,
+            'webhookConfigured': emailService.isWebhookConfigured,
+            'brevoConfigured': emailService.isBrevoConfigured,
           }),
         );
       } else if (method == 'POST' && path == '/api/email/config') {
@@ -183,6 +186,9 @@ void main() async {
           jsonEncode({
             'status': 'updated',
             'smtpConfigured': emailService.isSmtpConfigured,
+            'transport': emailService.transportLabel,
+            'webhookConfigured': emailService.isWebhookConfigured,
+            'brevoConfigured': emailService.isBrevoConfigured,
             'smtpUser': emailService.smtpUser,
           }),
         );

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
@@ -35,6 +36,9 @@ class EstopaEmailService {
   String smtpUser;
   String smtpPass;
   String fromName;
+  String emailWebhookUrl;
+  String emailWebhookSecret;
+  String brevoApiKey;
 
   EstopaEmailService({
     required this.smtpHost,
@@ -42,10 +46,28 @@ class EstopaEmailService {
     required this.smtpUser,
     required this.smtpPass,
     this.fromName = 'Manajemen Estopa Kos',
+    this.emailWebhookUrl = '',
+    this.emailWebhookSecret = '',
+    this.brevoApiKey = '',
   });
 
-  bool get isSmtpConfigured =>
+  bool get isWebhookConfigured => emailWebhookUrl.trim().isNotEmpty;
+
+  bool get isBrevoConfigured =>
+      brevoApiKey.trim().isNotEmpty && smtpUser.trim().isNotEmpty;
+
+  bool get isDirectSmtpConfigured =>
       smtpUser.trim().isNotEmpty && smtpPass.trim().isNotEmpty;
+
+  bool get isSmtpConfigured =>
+      isWebhookConfigured || isBrevoConfigured || isDirectSmtpConfigured;
+
+  String get transportLabel {
+    if (isWebhookConfigured) return 'HTTPS WEBHOOK (APPS SCRIPT - PORT 443)';
+    if (isBrevoConfigured) return 'BREVO HTTP API (PORT 443)';
+    if (isDirectSmtpConfigured) return 'SMTP ($smtpHost:$smtpPort)';
+    return 'BELUM DIATUR';
+  }
 
   factory EstopaEmailService.fromEnv() {
     final envMap = <String, String>{};
@@ -76,6 +98,9 @@ class EstopaEmailService {
       smtpUser: readKey('SMTP_USER', 'haziqalfareza06@gmail.com'),
       smtpPass: readKey('SMTP_PASS', ''),
       fromName: readKey('SMTP_FROM_NAME', 'Manajemen Estopa Kos'),
+      emailWebhookUrl: readKey('EMAIL_WEBHOOK_URL', ''),
+      emailWebhookSecret: readKey('EMAIL_WEBHOOK_SECRET', ''),
+      brevoApiKey: readKey('BREVO_API_KEY', ''),
     );
   }
 
@@ -156,13 +181,18 @@ class EstopaEmailService {
             ? plainPassword.trim()
             : 'Sesuai yang Anda daftarkan saat pemesanan';
     final escapedPassword = _escapeHtml(passwordDisplay);
+    final escapedName = _escapeHtml(fullName);
+    final escapedEmail = _escapeHtml(email);
+    final escapedPhone = _escapeHtml(phone);
+    final escapedRoom = _escapeHtml(roomNumber);
+    final escapedSubject = _escapeHtml(subject);
 
     final htmlBody = '''
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <title>$subject</title>
+  <title>$escapedSubject</title>
 </head>
 <body style="font-family: Arial, sans-serif; background-color: #f4f7f6; padding: 24px; color: #222;">
   <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #d9e4e0;">
@@ -171,15 +201,15 @@ class EstopaEmailService {
       <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.9;">Jl. Sei Padang, Kec. Medan Baru, Kota Medan</p>
     </div>
     <div style="padding: 24px;">
-      <p style="margin-top: 0;">Halo <strong>$fullName</strong>,</p>
-      <p>Terima kasih! Pembayaran pemesanan <strong>Kamar $roomNumber</strong> telah kami terima secara lunas dan akun penghuni Anda kini <strong>aktif otomatis</strong>.</p>
+      <p style="margin-top: 0;">Halo <strong>$escapedName</strong>,</p>
+      <p>Terima kasih! Pembayaran pemesanan <strong>Kamar $escapedRoom</strong> telah kami terima secara lunas dan akun penghuni Anda kini <strong>aktif otomatis</strong>.</p>
 
       <div style="background-color: #f0f9f6; border-left: 4px solid #0F6B58; padding: 14px; margin: 18px 0; border-radius: 6px;">
         <h4 style="margin: 0 0 8px 0; color: #0F6B58;">Informasi Login Akun Penghuni</h4>
-        <p style="margin: 4px 0; font-size: 14px;">• <strong>Email Login:</strong> $email</p>
-        <p style="margin: 4px 0; font-size: 14px;">• <strong>No. HP Login:</strong> $phone</p>
+        <p style="margin: 4px 0; font-size: 14px;">• <strong>Email Login:</strong> $escapedEmail</p>
+        <p style="margin: 4px 0; font-size: 14px;">• <strong>No. HP Login:</strong> $escapedPhone</p>
         <p style="margin: 4px 0; font-size: 14px;">• <strong>Kata Sandi:</strong> <code style="background: #e2f1ec; padding: 2px 6px; border-radius: 4px;">$escapedPassword</code></p>
-        <p style="margin: 4px 0; font-size: 14px;">• <strong>Status Kamar $roomNumber:</strong> TERISI (Aktif)</p>
+        <p style="margin: 4px 0; font-size: 14px;">• <strong>Status Kamar $escapedRoom:</strong> TERISI (Aktif)</p>
       </div>
 
       <h4 style="margin-bottom: 8px;">Rincian Pembayaran QRIS ($months Bulan)</h4>
@@ -259,6 +289,94 @@ Jl. Sei Padang, Medan Baru
       );
     }
 
+    // 1. Prioritas utama di Cloud (Render Free): HTTPS Email Webhook (Google Apps Script / port 443)
+    if (isWebhookConfigured) {
+      try {
+        await _sendViaHttpsWebhook(
+          to: email.trim(),
+          subject: subject,
+          plainText: plainText,
+          htmlBody: htmlBody,
+        );
+        stdout.writeln(
+          '[EMAIL WEBHOOK SENT] Berhasil mengirim email konfirmasi ke $email via HTTPS Webhook!',
+        );
+        return EmailDeliveryResult(
+          sentViaSmtp: true,
+          smtpConfigured: true,
+          recipient: email,
+          subject: subject,
+          statusMessage:
+              'Email konfirmasi berhasil dikirim ke inbox $email (via Gmail HTTPS).',
+          savedHtmlPath: htmlFile.path,
+        );
+      } catch (e) {
+        stderr.writeln('[EMAIL WEBHOOK ERROR] $e');
+        if (!isBrevoConfigured && !isDirectSmtpConfigured) {
+          return EmailDeliveryResult(
+            sentViaSmtp: false,
+            smtpConfigured: true,
+            recipient: email,
+            subject: subject,
+            statusMessage:
+                'Gagal kirim via Email Webhook ($e). Salinan email tersimpan di ${htmlFile.path}.',
+            savedHtmlPath: htmlFile.path,
+          );
+        }
+      }
+    }
+
+    // 2. Prioritas kedua di Cloud: Brevo Transactional Email HTTP API (port 443, gratis 300/hari)
+    if (isBrevoConfigured) {
+      try {
+        await _sendViaBrevoApi(
+          to: email.trim(),
+          toName: fullName.trim(),
+          subject: subject,
+          plainText: plainText,
+          htmlBody: htmlBody,
+        );
+        stdout.writeln(
+          '[BREVO EMAIL SENT] Berhasil mengirim email konfirmasi ke $email via Brevo API!',
+        );
+        return EmailDeliveryResult(
+          sentViaSmtp: true,
+          smtpConfigured: true,
+          recipient: email,
+          subject: subject,
+          statusMessage:
+              'Email konfirmasi berhasil dikirim ke inbox $email melalui Brevo API ($smtpUser).',
+          savedHtmlPath: htmlFile.path,
+        );
+      } catch (e) {
+        stderr.writeln('[BREVO EMAIL ERROR] $e');
+        if (!isDirectSmtpConfigured) {
+          return EmailDeliveryResult(
+            sentViaSmtp: false,
+            smtpConfigured: true,
+            recipient: email,
+            subject: subject,
+            statusMessage:
+                'Gagal kirim via Brevo API ($e). Salinan email tersimpan di ${htmlFile.path}.',
+            savedHtmlPath: htmlFile.path,
+          );
+        }
+      }
+    }
+
+    // 3. Fallback: Direct SMTP (port 587/465 - berjalan di server lokal / VPS / Render berbayar)
+    if (!isDirectSmtpConfigured) {
+      return EmailDeliveryResult(
+        sentViaSmtp: false,
+        smtpConfigured: false,
+        recipient: email,
+        subject: subject,
+        statusMessage:
+            'Salinan email tersimpan di ${htmlFile.path}. Atur EMAIL_WEBHOOK_URL atau BREVO_API_KEY di Render agar email terkirim via HTTPS.',
+        savedHtmlPath: htmlFile.path,
+      );
+    }
+
     try {
       final smtpServer = smtpHost.toLowerCase().contains('gmail.com')
           ? gmail(smtpUser, smtpPass)
@@ -276,7 +394,7 @@ Jl. Sei Padang, Medan Baru
         ..text = plainText
         ..html = htmlBody;
 
-      await send(message, smtpServer);
+      await send(message, smtpServer).timeout(const Duration(seconds: 10));
       stdout.writeln(
         '[SMTP EMAIL SENT] Berhasil mengirim email konfirmasi ke $email via $smtpHost ($smtpUser)!',
       );
@@ -291,15 +409,110 @@ Jl. Sei Padang, Medan Baru
       );
     } catch (e) {
       stderr.writeln('[SMTP ERROR] Gagal mengirim email ke $email: $e');
+      final isTimeout = e.toString().toLowerCase().contains('timed out') ||
+          e.toString().toLowerCase().contains('timeoutexception');
+      final friendlyHint = isTimeout
+          ? 'Port SMTP ($smtpPort) diblokir oleh hosting gratis (Render Free). Atur EMAIL_WEBHOOK_URL (Google Apps Script) atau BREVO_API_KEY di Environment Render agar terkirim via HTTPS (port 443).'
+          : 'Gagal kirim SMTP ($e).';
       return EmailDeliveryResult(
         sentViaSmtp: false,
         smtpConfigured: true,
         recipient: email,
         subject: subject,
         statusMessage:
-            'Gagal kirim SMTP ($e). Salinan email tetap tersimpan di ${htmlFile.path}.',
+            '$friendlyHint Salinan email tetap tersimpan & bisa dilihat lewat tombol di bawah.',
         savedHtmlPath: htmlFile.path,
       );
+    }
+  }
+
+  /// Kirim email via Google Apps Script Web App (atau HTTPS webhook email) di port 443.
+  /// Mengikuti redirect HTTP 302 Google Apps Script dengan GET agar respons JSON terbaca bersih.
+  Future<void> _sendViaHttpsWebhook({
+    required String to,
+    required String subject,
+    required String plainText,
+    required String htmlBody,
+  }) async {
+    final uri = Uri.parse(emailWebhookUrl.trim());
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final req = await client.postUrl(uri);
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final payload = <String, dynamic>{
+        'to': to,
+        'subject': subject,
+        'text': plainText,
+        'html': htmlBody,
+        'fromName': fromName,
+        if (emailWebhookSecret.trim().isNotEmpty)
+          'secret': emailWebhookSecret.trim(),
+      };
+      req.add(utf8.encode(jsonEncode(payload)));
+      var res = await req.close().timeout(const Duration(seconds: 15));
+      var raw = await res.transform(utf8.decoder).join();
+
+      // Google Apps Script selalu membalas POST dengan 302 -> GET script.googleusercontent.com
+      if (res.statusCode == 301 ||
+          res.statusCode == 302 ||
+          res.statusCode == 303) {
+        final loc = res.headers.value(HttpHeaders.locationHeader);
+        if (loc != null && loc.isNotEmpty) {
+          final getReq = await client.getUrl(Uri.parse(loc));
+          res = await getReq.close().timeout(const Duration(seconds: 15));
+          raw = await res.transform(utf8.decoder).join();
+        }
+      }
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw StateError('HTTP ${res.statusCode}: $raw');
+      }
+      if (raw.trimLeft().startsWith('{')) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['ok'] == false) {
+          throw StateError(decoded['error']?.toString() ?? 'Webhook returned ok=false');
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Kirim email via Brevo HTTP API v3 (https://api.brevo.com/v3/smtp/email, port 443).
+  Future<void> _sendViaBrevoApi({
+    required String to,
+    required String toName,
+    required String subject,
+    required String plainText,
+    required String htmlBody,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final req = await client.postUrl(
+        Uri.parse('https://api.brevo.com/v3/smtp/email'),
+      );
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      req.headers.set('api-key', brevoApiKey.trim());
+      final payload = {
+        'sender': {'name': fromName, 'email': smtpUser.trim()},
+        'to': [
+          {'email': to, 'name': toName.isEmpty ? to : toName},
+        ],
+        'subject': subject,
+        'htmlContent': htmlBody,
+        'textContent': plainText,
+      };
+      req.add(utf8.encode(jsonEncode(payload)));
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      final raw = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw StateError('HTTP ${res.statusCode}: $raw');
+      }
+    } finally {
+      client.close();
     }
   }
 
