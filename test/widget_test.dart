@@ -154,6 +154,18 @@ void main() {
       // Kosongkan Kamar 2 milik Nadia
       store.vacateRoom('RM-2');
 
+      final archived = store.tenants.firstWhere((t) => !t.isActive);
+      // Nama & info kamar sebelumnya tetap ada, namun foto KTP & semua data pribadi dihapus
+      expect(archived.fullName, 'Nadia Salsabila');
+      expect(archived.roomNumberSnapshot, contains('2 (Sudah Keluar)'));
+      expect(archived.ktpImageBase64, isNull);
+      expect(archived.ktpNumber, '-');
+      expect(archived.email, '-');
+      expect(archived.phone, '-');
+      expect(archived.originAddress, '-');
+      expect(archived.parentName, '-');
+      expect(archived.parentPhone, '-');
+
       final loginAttempt = store.login(
         'nadia@gmail.com',
         'password123',
@@ -161,6 +173,25 @@ void main() {
       expect(loginAttempt.success, isFalse);
       // Riwayat pembayaran tetap utuh (NFR-07)
       expect(store.payments.length, paymentsBefore);
+
+      // Email & No. HP lama kini bisa dipakai mendaftar kamar baru lagi
+      final rebook = store.createBookingHold(
+        room: room2,
+        months: 1,
+        fullName: 'Nadia Salsabila',
+        phone: '081260001111',
+        email: 'nadia@gmail.com',
+        originAddress: 'Medan Baru',
+        parentName: 'H. Ahmad',
+        parentPhone: '081361112222',
+        password: 'passwordBaru123',
+        ktpNumber: '1209015504040001',
+        ktpFileName: 'ktp_nadia_baru.jpg',
+        ktpConsent: true,
+      );
+      final reactivated = store.completeBookingPayment(rebook.id, rebook);
+      expect(reactivated.isActive, isTrue);
+      expect(store.login('nadia@gmail.com', 'passwordBaru123').success, isTrue);
     });
 
     test('FR-23 s.d. FR-28: Alur keluhan dan status baca pengumuman berjalan', () {

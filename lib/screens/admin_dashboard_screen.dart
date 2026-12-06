@@ -1226,7 +1226,11 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Data Penghuni & KTP: ${tenant.fullName}'),
+        title: Text(
+          tenant.isActive
+              ? 'Data Penghuni & KTP: ${tenant.fullName}'
+              : 'Arsip Penghuni Nonaktif: ${tenant.fullName}',
+        ),
         content: SizedBox(
           width: 320,
           child: SingleChildScrollView(
@@ -1234,15 +1238,63 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildKtpPreviewSection(
-                  context,
-                  ownerName: tenant.fullName,
-                  ktpNumber: tenant.ktpNumber,
-                  ktpFileName: tenant.ktpFileName,
-                  consentAccepted: tenant.ktpConsentAccepted,
-                  ktpImageBase64: tenant.ktpImageBase64,
-                ),
+                if (tenant.isActive) ...[
+                  _buildKtpPreviewSection(
+                    context,
+                    ownerName: tenant.fullName,
+                    ktpNumber: tenant.ktpNumber,
+                    ktpFileName: tenant.ktpFileName,
+                    consentAccepted: tenant.ktpConsentAccepted,
+                    ktpImageBase64: tenant.ktpImageBase64,
+                  ),
+                ] else ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: EstopaColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: EstopaColors.border),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.verified_user_outlined,
+                          size: 20,
+                          color: Color(0xFF0F6B58),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Data Pribadi & Foto KTP Telah Dihapus',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                  color: EstopaColors.textPrimary,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Untuk meminimalkan penyalahgunaan data pribadi, foto KTP, NIK, email, nomor HP, alamat, dan kontak orang tua telah dihapus otomatis saat kamar dikosongkan. Email & nomor HP lama kini dapat dipakai mendaftar kembali.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: EstopaColors.muted,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
+                _buildDetailInfoRow('Nama Lengkap', tenant.fullName),
                 _buildDetailInfoRow(
                   'Kamar',
                   'Kamar ${tenant.roomNumberSnapshot} (${tenant.isActive ? "Aktif" : "Nonaktif"})',
@@ -1251,118 +1303,129 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                   'Periode Sewa',
                   '${AppFormatters.date(tenant.leaseStartDate)} s.d. ${AppFormatters.date(tenant.leaseEndDate)}',
                 ),
-                const Divider(height: 22),
-                const Row(
-                  children: [
-                    Icon(
-                      Icons.edit_note_rounded,
-                      size: 18,
-                      color: EstopaColors.accent,
-                    ),
-                    SizedBox(width: 6),
-                    Text(
-                      'Edit Data Penghuni',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                        color: EstopaColors.textPrimary,
+                if (tenant.isActive) ...[
+                  const Divider(height: 22),
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.edit_note_rounded,
+                        size: 18,
+                        color: EstopaColors.accent,
                       ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Edit Data Penghuni',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: EstopaColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Lengkap',
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: EstopaValidators.phoneInputFormatters(),
-                  maxLength: 13,
-                  decoration: const InputDecoration(
-                    labelText: 'Nomor HP (11–13 digit)',
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: ktpCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: EstopaValidators.nikInputFormatters(),
-                  maxLength: 16,
-                  decoration: const InputDecoration(
-                    labelText: 'NIK KTP (16 digit)',
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: EstopaValidators.phoneInputFormatters(),
+                    maxLength: 13,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor HP (11–13 digit)',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: addressCtrl,
-                  decoration: const InputDecoration(labelText: 'Alamat Asal'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: parentNameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Orang Tua'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: parentPhoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: EstopaValidators.phoneInputFormatters(),
-                  maxLength: 13,
-                  decoration: const InputDecoration(
-                    labelText: 'HP Orang Tua (11–13 digit)',
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Email'),
                   ),
-                ),
-                const Divider(height: 22),
-                const Text(
-                  'Reset Kata Sandi Penghuni',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: newPwdCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Password Baru (min. 4 karakter)',
-                    hintText: 'Masukkan kata sandi baru...',
-                    isDense: true,
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: ktpCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: EstopaValidators.nikInputFormatters(),
+                    maxLength: 16,
+                    decoration: const InputDecoration(
+                      labelText: 'NIK KTP (16 digit)',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      if (newPwdCtrl.text.trim().length < 4) {
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(labelText: 'Alamat Asal'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: parentNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Orang Tua',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: parentPhoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: EstopaValidators.phoneInputFormatters(),
+                    maxLength: 13,
+                    decoration: const InputDecoration(
+                      labelText: 'HP Orang Tua (11–13 digit)',
+                    ),
+                  ),
+                  const Divider(height: 22),
+                  const Text(
+                    'Reset Kata Sandi Penghuni',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: newPwdCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Password Baru (min. 4 karakter)',
+                      hintText: 'Masukkan kata sandi baru...',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        if (newPwdCtrl.text.trim().length < 4) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Password baru minimal 4 karakter.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        widget.store.resetTenantPassword(
+                          tenant.id,
+                          newPwdCtrl.text.trim(),
+                        );
+                        newPwdCtrl.clear();
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Password baru minimal 4 karakter.'),
+                            content: Text('Password penghuni berhasil direset!'),
                           ),
                         );
-                        return;
-                      }
-                      widget.store.resetTenantPassword(
-                        tenant.id,
-                        newPwdCtrl.text.trim(),
-                      );
-                      newPwdCtrl.clear();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Password penghuni berhasil direset!'),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.lock_reset_rounded, size: 17),
-                    label: const Text('Reset Kata Sandi'),
+                      },
+                      icon: const Icon(Icons.lock_reset_rounded, size: 17),
+                      label: const Text('Reset Kata Sandi'),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1379,7 +1442,7 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
-                      'Kamar dikosongkan & akun penghuni dinonaktifkan. Riwayat tetap tersimpan.',
+                      'Kamar dikosongkan, akun dinonaktifkan, foto KTP & data pribadi dihapus. Riwayat pembayaran tetap tersimpan.',
                     ),
                   ),
                 );
@@ -1391,51 +1454,54 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Tutup'),
           ),
-          FilledButton(
-            onPressed: () {
-              final cleanedName = nameCtrl.text.trim();
-              final cleanedPhone = phoneCtrl.text.trim();
-              final err = cleanedName.isEmpty
-                  ? 'Nama lengkap wajib diisi.'
-                  : (EstopaValidators.validatePhone(
-                        cleanedPhone,
-                        label: 'Nomor HP',
-                      ) ??
-                      EstopaValidators.validateEmail(emailCtrl.text) ??
-                      EstopaValidators.validateNik(ktpCtrl.text) ??
-                      EstopaValidators.validatePhone(
-                        parentPhoneCtrl.text,
-                        label: 'HP Orang Tua',
-                        required: false,
-                      ));
-              if (err != null) {
+          if (tenant.isActive)
+            FilledButton(
+              onPressed: () {
+                final cleanedName = nameCtrl.text.trim();
+                final cleanedPhone = phoneCtrl.text.trim();
+                final err = cleanedName.isEmpty
+                    ? 'Nama lengkap wajib diisi.'
+                    : (EstopaValidators.validatePhone(
+                          cleanedPhone,
+                          label: 'Nomor HP',
+                        ) ??
+                        EstopaValidators.validateEmail(emailCtrl.text) ??
+                        EstopaValidators.validateNik(ktpCtrl.text) ??
+                        EstopaValidators.validatePhone(
+                          parentPhoneCtrl.text,
+                          label: 'HP Orang Tua',
+                          required: false,
+                        ));
+                if (err != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: Colors.red.shade700,
+                      content: Text(err),
+                    ),
+                  );
+                  return;
+                }
+                widget.store.updateTenantByAdmin(
+                  tenantId: tenant.id,
+                  fullName: cleanedName,
+                  phone: cleanedPhone,
+                  email: emailCtrl.text,
+                  originAddress: addressCtrl.text,
+                  parentName: parentNameCtrl.text,
+                  parentPhone: parentPhoneCtrl.text,
+                  ktpNumber: ktpCtrl.text,
+                );
+                Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    backgroundColor: Colors.red.shade700,
-                    content: Text(err),
+                    content: Text(
+                      'Data penghuni $cleanedName berhasil diperbarui!',
+                    ),
                   ),
                 );
-                return;
-              }
-              widget.store.updateTenantByAdmin(
-                tenantId: tenant.id,
-                fullName: cleanedName,
-                phone: cleanedPhone,
-                email: emailCtrl.text,
-                originAddress: addressCtrl.text,
-                parentName: parentNameCtrl.text,
-                parentPhone: parentPhoneCtrl.text,
-                ktpNumber: ktpCtrl.text,
-              );
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Data penghuni $cleanedName berhasil diperbarui!'),
-                ),
-              );
-            },
-            child: const Text('Simpan Perubahan'),
-          ),
+              },
+              child: const Text('Simpan Perubahan'),
+            ),
         ],
       ),
     );
@@ -1889,7 +1955,9 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '${t.phone} • ${hasKtpImg ? "Foto KTP tersimpan" : "NIK ${t.ktpNumber}"}',
+                                            t.isActive
+                                                ? '${t.phone} • ${hasKtpImg ? "Foto KTP tersimpan" : "NIK ${t.ktpNumber}"}'
+                                                : 'Data pribadi & KTP dihapus (Privasi)',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
@@ -1920,8 +1988,8 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                                                 context,
                                                 t,
                                               ),
-                                          child: const Padding(
-                                            padding: EdgeInsets.symmetric(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
                                               vertical: 2,
                                             ),
@@ -1929,14 +1997,16 @@ class _AdminTenantsAndRoomsTabState extends State<_AdminTenantsAndRoomsTab> {
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 Icon(
-                                                  Icons.edit_outlined,
+                                                  t.isActive
+                                                      ? Icons.edit_outlined
+                                                      : Icons.info_outline_rounded,
                                                   size: 13,
                                                   color: EstopaColors.accent,
                                                 ),
-                                                SizedBox(width: 3),
+                                                const SizedBox(width: 3),
                                                 Text(
-                                                  'Edit',
-                                                  style: TextStyle(
+                                                  t.isActive ? 'Edit' : 'Detail',
+                                                  style: const TextStyle(
                                                     fontSize: 11.5,
                                                     fontWeight: FontWeight.w700,
                                                     color: EstopaColors.accent,

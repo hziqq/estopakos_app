@@ -690,20 +690,21 @@ Future<Map<String, dynamic>> _handleAuthMe(
 Map<String, dynamic> _serializeTenantRow(Map<String, dynamic> m) {
   final isActive =
       (m['status'] == 'aktif') && (m['akun_aktif'] as bool? ?? true);
+  final isArchived = m['status'] == 'nonaktif';
   return {
     'id': m['id'].toString(),
     'fullName': m['nama_lengkap'],
-    'phone': m['no_hp'],
-    'email': m['email'],
-    'originAddress': m['alamat_asal'],
-    'parentName': m['nama_orang_tua'],
-    'parentPhone': m['no_hp_orang_tua'],
+    'phone': isArchived ? '-' : m['no_hp'],
+    'email': isArchived ? '-' : m['email'],
+    'originAddress': isArchived ? '-' : m['alamat_asal'],
+    'parentName': isArchived ? '-' : m['nama_orang_tua'],
+    'parentPhone': isArchived ? '-' : m['no_hp_orang_tua'],
     // Jangan pernah mengirim password_hash ke client
     'password': '',
-    'ktpNumber': m['nomor_ktp'],
-    'ktpFileName': m['url_ktp'],
-    'ktpImageBase64': m['ktp_data'],
-    'ktpConsentAccepted': m['persetujuan_ktp'] ?? true,
+    'ktpNumber': isArchived ? '-' : m['nomor_ktp'],
+    'ktpFileName': isArchived ? 'DIHAPUS (Privasi)' : m['url_ktp'],
+    'ktpImageBase64': isArchived ? null : m['ktp_data'],
+    'ktpConsentAccepted': isArchived ? false : (m['persetujuan_ktp'] ?? true),
     'roomId': m['kamar_id']?.toString(),
     'roomNumberSnapshot':
         m['nomor_kamar_aktif'] ?? m['riwayat_nomor_kamar'] ?? '-',
@@ -2069,15 +2070,41 @@ Future<void> _vacateRoom(Pool<void> conn, String rawRoomId) async {
     final today = _dateOnly(DateTime.now().toUtc());
 
     if (penghuniId != null && akunId != null) {
+      // Bebaskan email & no_hp asli agar bisa dipakai mendaftar lagi tanpa melanggar PK UUID / FK riwayat
+      final shortUid = akunId.replaceAll('-', '').substring(0, 12);
+      final anonEmail = 'nonaktif-$shortUid@arsip.local';
+      final anonPhone = 'NONAKTIF-$shortUid';
+
       await s.execute(
-        Sql.named('UPDATE akun SET aktif = FALSE WHERE id = @aid::uuid'),
-        parameters: {'aid': akunId},
+        Sql.named('''
+          UPDATE akun
+          SET aktif = FALSE,
+              email = @anonEmail::text,
+              no_hp = @anonPhone::text,
+              password_hash = 'REVOKED'
+          WHERE id = @aid::uuid
+        '''),
+        parameters: {
+          'aid': akunId,
+          'anonEmail': anonEmail,
+          'anonPhone': anonPhone,
+        },
       );
+      // Hapus foto KTP & seluruh data pribadi sensitif; pertahankan nama & info kamar sebelumnya saja
       await s.execute(
         Sql.named('''
           UPDATE penghuni
-          SET status = 'nonaktif', kamar_id = NULL,
-              riwayat_nomor_kamar = @snap, tanggal_keluar = @keluar
+          SET status = 'nonaktif',
+              kamar_id = NULL,
+              riwayat_nomor_kamar = @snap::text,
+              tanggal_keluar = @keluar,
+              alamat_asal = '-',
+              nama_orang_tua = '-',
+              no_hp_orang_tua = '-',
+              nomor_ktp = '-',
+              url_ktp = 'DIHAPUS (Privasi)',
+              ktp_data = NULL,
+              persetujuan_ktp = FALSE
           WHERE id = @pid::uuid
         '''),
         parameters: {
@@ -2242,10 +2269,16 @@ Future<void> _updateTenantByAdmin(
   final penghuniUuid = EstopaDatabase.ensureUuid(body['id'] as String);
   await conn.runTx((s) async {
     final res = await s.execute(
-      Sql.named('SELECT akun_id FROM penghuni WHERE id = @id::uuid'),
+      Sql.named('SELECT akun_id, status FROM penghuni WHERE id = @id::uuid'),
       parameters: {'id': penghuniUuid},
     );
     if (res.isEmpty) return;
+    if (res.first[1]?.toString() == 'nonaktif') {
+      throw const HttpApiError(
+        400,
+        'Data penghuni nonaktif bersifat arsip privasi dan tidak dapat diubah.',
+      );
+    }
     final akunId = res.first[0].toString();
 
     await s.execute(

@@ -1704,16 +1704,31 @@ class EstopaStore extends ChangeNotifier {
     if (oldTenantId != null) {
       final tenantIdx = _tenants.indexWhere((t) => t.id == oldTenantId);
       if (tenantIdx != -1) {
-        _tenants[tenantIdx].isActive = false;
-        _tenants[tenantIdx].roomId = null;
-        _tenants[tenantIdx].roomNumberSnapshot =
-            '${room.number} (Sudah Keluar)';
+        final t = _tenants[tenantIdx];
+        t.isActive = false;
+        t.roomId = null;
+        t.roomNumberSnapshot = '${room.number} (Sudah Keluar)';
+        // Hapus foto KTP & seluruh data sensitif (privasi UU PDP); pertahankan nama & info kamar sebelumnya
+        t.phone = '-';
+        t.email = '-';
+        t.originAddress = '-';
+        t.parentName = '-';
+        t.parentPhone = '-';
+        t.password = 'REVOKED';
+        t.ktpNumber = '-';
+        t.ktpFileName = 'DIHAPUS (Privasi)';
+        t.ktpImageBase64 = null;
+        t.ktpConsentAccepted = false;
       }
       _invoices.removeWhere(
         (inv) =>
             inv.tenantId == oldTenantId && inv.status != InvoiceStatus.paid,
       );
     }
+    // Bersihkan kunci idempotensi lama kamar ini agar mantan penghuni bisa memesan kamar yang sama lagi
+    _processedWebhookKeys.removeWhere(
+      (k) => k.startsWith('BOOKING:${room.number}:'),
+    );
 
     notifyListeners();
     _syncRemote(() => apiClient.postJson('/rooms/vacate', {'roomId': roomId}));

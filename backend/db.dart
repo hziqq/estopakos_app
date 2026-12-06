@@ -572,6 +572,32 @@ class EstopaDatabase {
       WHERE url_foto IS NULL OR url_foto = ''
     ''');
 
+    // Anonimisasi data pribadi & hapus foto KTP akun yang sudah nonaktif
+    // (membebaskan email & no_hp untuk pendaftaran ulang tanpa melanggar PK UUID / FK riwayat)
+    await conn.execute('''
+      UPDATE akun a
+      SET aktif = FALSE,
+          email = 'nonaktif-' || SUBSTRING(REPLACE(a.id::text, '-', ''), 1, 12) || '@arsip.local',
+          no_hp = 'NONAKTIF-' || SUBSTRING(REPLACE(a.id::text, '-', ''), 1, 12),
+          password_hash = 'REVOKED'
+      FROM penghuni pg
+      WHERE pg.akun_id = a.id
+        AND pg.status = 'nonaktif'
+        AND a.email NOT LIKE 'nonaktif-%@arsip.local'
+    ''');
+    await conn.execute('''
+      UPDATE penghuni
+      SET alamat_asal = '-',
+          nama_orang_tua = '-',
+          no_hp_orang_tua = '-',
+          nomor_ktp = '-',
+          url_ktp = 'DIHAPUS (Privasi)',
+          ktp_data = NULL,
+          persetujuan_ktp = FALSE
+      WHERE status = 'nonaktif'
+        AND (ktp_data IS NOT NULL OR nomor_ktp <> '-' OR alamat_asal <> '-')
+    ''');
+
     // Trigger diperbarui_pada untuk semua tabel yang punya kolomnya
     const tabelBerTrigger = [
       'akun',
