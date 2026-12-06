@@ -640,18 +640,20 @@ void main() {
     },
   );
 
-  test('Revisi Denda: denda terlambat ikut dikali durasi sewa (1/3/6/12 bln)', () {
-    expect(CostConstants.calculateLateFee(lateDays: 2, months: 1), 100000);
-    expect(CostConstants.calculateLateFee(lateDays: 2, months: 3), 300000);
-    expect(CostConstants.calculateLateFee(lateDays: 2, months: 6), 600000);
-    expect(CostConstants.calculateLateFee(lateDays: 2, months: 12), 1200000);
+  test('Revisi Denda: +1 hari telat selalu +Rp50.000 meski durasi 12 bln, dan 365 hari = 365 x Rp50.000', () {
+    expect(CostConstants.calculateLateFee(lateDays: 1), 50000);
+    expect(CostConstants.calculateLateFee(lateDays: 2), 100000);
+    expect(CostConstants.calculateLateFee(lateDays: 365), 18250000);
 
-    final totalYearlyLate = CostConstants.calculateTotal(
+    final totalYearlyLateOneDay = CostConstants.calculateTotal(
       roomPricePerMonth: 900000,
       months: 12,
       lateDays: 1,
     );
-    expect(totalYearlyLate, (900000 * 12) + (35000 * 12) + 4000 + (50000 * 12));
+    expect(
+      totalYearlyLateOneDay,
+      (900000 * 12) + (35000 * 12) + 4000 + 50000,
+    );
 
     final store = EstopaStore();
     final room = store.availableRooms.first;
@@ -669,10 +671,9 @@ void main() {
     );
     final t = store.tenants.firstWhere((x) => x.email == 'denda@gmail.com');
     final inv = store.invoices.firstWhere((i) => i.tenantId == t.id);
+    store.updateInvoiceMonths(inv.id, 12);
     store.simulateAddLateDay(inv.id);
     expect(inv.lateFeeSubtotal, 50000);
-    store.updateInvoiceMonths(inv.id, 12);
-    expect(inv.lateFeeSubtotal, 600000);
   });
 
   test('Revisi Validasi: No. HP 11-13 digit, Email @ + domain valid, NIK tepat 16 digit', () {

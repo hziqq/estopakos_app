@@ -1360,10 +1360,6 @@ class EstopaStore extends ChangeNotifier {
     inv.activeQrCode = null;
     inv.qrExpiresAt = null;
 
-    final perDayFine = CostConstants.lateFeePerDay * inv.selectedMonths;
-    final periodNote = inv.selectedMonths > 1
-        ? ' (${AppFormatters.currency(perDayFine)}/hari untuk durasi ${inv.selectedMonths} bln)'
-        : ' (Rp50.000/hari)';
     _notifications.insert(
       0,
       AppNotification(
@@ -1372,7 +1368,7 @@ class EstopaStore extends ChangeNotifier {
         channel: 'SISTEM & EMAIL',
         title: 'Status Tagihan Terlambat (${inv.lateDays} Hari)',
         message:
-            'Tagihan Kamar ${inv.roomNumber} terlambat ${inv.lateDays} hari. Denda akumulasi: ${AppFormatters.currency(inv.lateFeeSubtotal)}$periodNote. Buat QR baru untuk membayar.',
+            'Tagihan Kamar ${inv.roomNumber} terlambat ${inv.lateDays} hari. Denda akumulasi: ${AppFormatters.currency(inv.lateFeeSubtotal)} (Rp50.000/hari). Buat QR baru untuk membayar.',
         createdAt: DateTime.now(),
       ),
     );

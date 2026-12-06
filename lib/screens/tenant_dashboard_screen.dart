@@ -461,16 +461,12 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
   }
 
   Future<void> _confirmAddLateDay(BuildContext context) async {
-    final perDayFine = CostConstants.lateFeePerDay * invoice.selectedMonths;
-    final durNote = invoice.selectedMonths > 1
-        ? ' (${invoice.selectedMonths} bln × Rp50.000 = +${AppFormatters.currency(perDayFine)}/hari)'
-        : ' (+Rp50.000/hari)';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Konfirmasi Denda Keterlambatan'),
-        content: Text(
-          'Apakah anda ingin menambahkan 1 hari denda?$durNote',
+        content: const Text(
+          'Apakah anda ingin menambahkan 1 hari denda? (+Rp50.000/hari)',
         ),
         actions: [
           TextButton(
@@ -706,9 +702,7 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                 ),
                 if (invoice.lateFeeSubtotal > 0)
                   _RowItem(
-                    invoice.selectedMonths > 1
-                        ? 'Denda (${invoice.lateDays} hr × Rp50.000 × ${invoice.selectedMonths} bln)'
-                        : 'Denda (${invoice.lateDays} hari × Rp50.000)',
+                    'Denda (${invoice.lateDays} hari × Rp50.000)',
                     AppFormatters.currency(invoice.lateFeeSubtotal),
                     isHighlight: true,
                   ),
@@ -720,11 +714,9 @@ class _TenantInvoiceCardState extends State<_TenantInvoiceCard> {
                     color: EstopaColors.warningBg,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    invoice.selectedMonths > 1
-                        ? 'Terlambat? Denda Rp50.000/hari dikali durasi ${invoice.selectedMonths} bulan (${AppFormatters.currency(CostConstants.lateFeePerDay * invoice.selectedMonths)}/hari).'
-                        : 'Terlambat? Denda Rp50.000 per hari dikali durasi sewa ditambahkan saat QR baru dibuat.',
-                    style: const TextStyle(
+                  child: const Text(
+                    'Terlambat? Denda Rp50.000 per hari keterlambatan ditambahkan saat QR baru dibuat.',
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: EstopaColors.warningText,
                       fontWeight: FontWeight.w600,

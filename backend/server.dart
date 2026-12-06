@@ -1722,10 +1722,8 @@ Future<void> _updateInvoiceMonths(
     final adminFee = isTestRp1 ? 0 : ((m['biaya_admin'] as int?) ?? 4000);
     final lateDays = (m['jumlah_hari_terlambat'] as int?) ?? 0;
     final isOverdue = m['status'] == 'terlambat';
-    // Denda dikali durasi periode yang dipilih (1 / 3 / 6 / 12 bulan)
-    final newDenda = (isOverdue && lateDays > 0)
-        ? (lateDays * 50000 * months)
-        : 0;
+    // Denda murni per hari keterlambatan (Rp50.000 x hari telat), tidak dikali durasi bulan sewa
+    final newDenda = (isOverdue && lateDays > 0) ? (lateDays * 50000) : 0;
     final newTotal = newRoomCost + newWater + adminFee + newDenda;
     final mulai = m['periode_mulai'] as DateTime;
     final selesai = _dateOnly(mulai.add(Duration(days: 30 * months)));
@@ -1828,11 +1826,9 @@ Future<void> _simulateLateDay(
     final invUuid = inv['id'].toString();
     if (inv['status'] == 'lunas') return;
 
-    final periodeBulan = ((inv['periode_bulan'] as int?) ?? 1).clamp(1, 12);
     final newLateDays = ((inv['jumlah_hari_terlambat'] as int?) ?? 0) + 1;
-    // Denda dikali durasi periode tagihan (1 / 3 / 6 / 12 bulan)
-    final newDenda = newLateDays * 50000 * periodeBulan;
-    final dailyFine = 50000 * periodeBulan;
+    // Denda murni per hari keterlambatan (+Rp50.000 per hari telat)
+    final newDenda = newLateDays * 50000;
     final biayaKamar = inv['biaya_kamar'] as int;
     final biayaAir = inv['biaya_air'] as int;
     final biayaAdmin = inv['biaya_admin'] as int;
@@ -1876,9 +1872,9 @@ Future<void> _simulateLateDay(
         ),
         'aid': inv['akun_id'].toString(),
         'title':
-            'Peringatan Keterlambatan Hari ke-$newLateDays (+Rp$dailyFine/hari)',
+            'Peringatan Keterlambatan Hari ke-$newLateDays (+Rp50.000/hari)',
         'msg':
-            'Tagihan Kamar ${inv['nomor_kamar_snapshot']} ($periodeBulan bln) terlambat $newLateDays hari. Denda Rp$newDenda.',
+            'Tagihan Kamar ${inv['nomor_kamar_snapshot']} terlambat $newLateDays hari. Denda Rp$newDenda.',
       },
     );
   });

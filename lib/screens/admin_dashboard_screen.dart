@@ -308,9 +308,7 @@ class _AdminBillingAndFinanceTabState
               ),
               if (inv.lateFeeSubtotal > 0)
                 _BreakdownRow(
-                  inv.selectedMonths > 1
-                      ? 'Denda (${inv.lateDays} hr × ${inv.selectedMonths} bln)'
-                      : 'Denda (${inv.lateDays} hari)',
+                  'Denda (${inv.lateDays} hari)',
                   AppFormatters.currency(inv.lateFeeSubtotal),
                 ),
               const Divider(height: 16),
@@ -355,9 +353,7 @@ class _AdminBillingAndFinanceTabState
                     Navigator.pop(ctx);
                   },
                   icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                  label: Text(
-                    'Simulasi +1 Hari Terlambat (+${AppFormatters.currency(CostConstants.lateFeePerDay * inv.selectedMonths)})',
-                  ),
+                  label: const Text('Simulasi +1 Hari Terlambat (+Rp50.000)'),
                 ),
               ),
             ],
